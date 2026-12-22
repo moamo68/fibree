@@ -1,0 +1,21 @@
+"use strict";
+// This publishable key is intentionally public. Access is enforced by Supabase RLS.
+const FAYAN_URL="https://kmfnftgimbtfnadykiop.supabase.co";
+const FAYAN_PUBLIC_KEY="sb_publishable_8cEafIFUC08y-GeWptEChA_yyEG--AU";
+const FAYAN_ACCOUNT="anais@fibree.invalid";
+window.FayanCloud=(()=>{
+ let client;
+ function db(){if(!client){if(!window.supabase)throw Error("Connexion Supabase indisponible. Recharge la page.");client=window.supabase.createClient(FAYAN_URL,FAYAN_PUBLIC_KEY,{auth:{storageKey:"fayan-anais-auth-v1",detectSessionInUrl:false,persistSession:true,autoRefreshToken:true}})}return client}
+ function check(error){if(error)throw Error("Supabase : "+error.message)}
+ async function session(){const {data,error}=await db().auth.getSession();check(error);if(!data.session)return null;const {data:u,error:e}=await db().auth.getUser();check(e);if(u.user?.email!==FAYAN_ACCOUNT)throw Error("Compte non autorisé.");return u.user}
+ async function login(password){const {data,error}=await db().auth.signInWithPassword({email:FAYAN_ACCOUNT,password});check(error);if(data.user?.email!==FAYAN_ACCOUNT)throw Error("Compte non autorisé.");return data.user}
+ async function logout(){const {error}=await db().auth.signOut({scope:"local"});check(error)}
+ async function list(){const out=[];for(let i=0;;i+=250){const {data,error}=await db().from("fayan_jobs").select("job_id,payload,archived_at").order("job_id").range(i,i+249);check(error);out.push(...data);if(data.length<250)break}return out}
+ const encode=r=>({job_id:r.id,payload:r});
+ async function createMany(rows){if(!rows.length)return;for(let i=0;i<rows.length;i+=100){const {error}=await db().from("fayan_jobs").upsert(rows.slice(i,i+100).map(encode),{onConflict:"user_id,job_id",ignoreDuplicates:true});check(error)}}
+ async function put(row,existing){const query=existing?db().from("fayan_jobs").update({payload:row}).eq("job_id",row.id).is("archived_at",null):db().from("fayan_jobs").insert(encode(row));const {data,error}=await query.select("job_id").single();check(error);if(data?.job_id!==row.id)throw Error("Enregistrement non confirmé. Actualise la liste.")}
+ async function archive(id,restore){const {data,error}=await db().from("fayan_jobs").update({archived_at:restore?null:new Date().toISOString()}).eq("job_id",id).select("job_id").single();check(error);if(data?.job_id!==id)throw Error("Modification non confirmée.")}
+ function onLogout(callback){return db().auth.onAuthStateChange(event=>{if(event==="SIGNED_OUT")callback()})}
+ return {session,login,logout,list,createMany,put,archive,onLogout};
+})();
+
