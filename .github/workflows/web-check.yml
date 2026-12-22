@@ -1,0 +1,24 @@
+name: Fayan Terrain - Tests web mobile
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'fayan/**'
+      - '.github/workflows/web-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test fayan/model.test.cjs
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node fayan/layout.test.cjs
