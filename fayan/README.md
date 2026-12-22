@@ -1,0 +1,5 @@
+# Fayan Terrain – Anaïs / Orange
+Application web mobile, publiée via GitHub Pages à la racine du dépôt. Pas d'APK.
+Les données sont enregistrées localement dans le navigateur. Les anciennes données de l'espace Anaïs (`fibree.anais.v1`) sont copiées au premier lancement sans effacer l'original. Les tarifs Orange sont renseignés manuellement. Aucun dossier planifié n'est comptabilisé tant qu'il n'est pas marqué réalisé ou facturé et tarifé.
+La lecture d'image utilise Tesseract.js 5.1.1 en mémoire dans une iframe isolée ; les composants sont téléchargés via CDN (connexion nécessaire au chargement), l'image est traitée sur l'appareil. Un texte copié depuis la galerie fonctionne aussi. L'utilisateur doit contrôler chaque dossier, notamment les dates, le ND, le client et l'adresse. Les statuts ne sont pas déduits des couleurs. Le parseur cible le libellé Lot 1 RCC UIEST. Ne jamais déposer de capture ni de données réelles dans le dépôt public.
+Tests : `node --test fayan/model.test.cjs`.
