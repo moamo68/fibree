@@ -1,11 +1,33 @@
 (function(root){"use strict";
+const BPU=Object.freeze({
+  LSA1:{label:"Pavillon aérien",cents:12600},
+  LSOU1:{label:"Pavillon souterrain",cents:10000},
+  LSIM1:{label:"Immeuble",cents:5100},
+  PMS:{label:"PMS",cents:4700},
+  PLP1:{label:"PLP",cents:3600},
+  PSER1:{label:"PSER",cents:1400},
+  PLP_PSER:{label:"PLP + PSER",cents:5000},
+  SAVA1:{label:"SAV simple",cents:2700},
+  F03_LSJT:{label:"F03 / LSJT",cents:400}
+});
+function suggestBpu(r){const s=[r.type,r.ref,r.detail].filter(Boolean).join(" ").toUpperCase();
+ if(/\bPMS(?:FTH)?\b/.test(s))return "PMS";
+ if(/\b(?:LSA1|LSAF1)\b/.test(s))return "LSA1";
+ if(/\bLSOU1\b/.test(s))return "LSOU1";
+ if(/\bLSIM1\b/.test(s))return "LSIM1";
+ const plp=/\b(?:PLP1?|PLPF1?)\b/.test(s),pser=/\bPSER1?\b/.test(s);
+ if(plp&&pser)return "PLP_PSER";if(plp)return "PLP1";if(pser)return "PSER1";
+ if(/\b(?:SAV|SAVA1)\b/.test(s))return "SAVA1";
+ if(/\b(?:F03|LSJT)\b/.test(s))return "F03_LSJT";
+ return "";
+}
 const statuses={pending:"À compléter",realisee:"Réalisée",facturee:"Facturée",annulee:"Annulée"};
 function iso(s){if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))throw Error("Date invalide");const d=new Date(s+"T00:00:00Z");if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==s)throw Error("Date invalide");return s}
 function num(v,max,label,integer=false){if(v===null||v===""||!Number.isFinite(Number(v))||Number(v)<0||Number(v)>max||(integer&&!Number.isInteger(Number(v))))throw Error(label+" invalide");return Number(v)}
 function str(v,max,label,required=false){if(typeof v!=="string"||v.length>max||(required&&!v.trim()))throw Error(label+" invalide");return v.trim()}
 function time(v){const s=str(v??"",5,"Heure");if(s&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(s))throw Error("Heure invalide");return s}
 function newId(){return Date.now()+"-"+Math.random().toString(36).slice(2)}
-function row(r){if(!r||typeof r!=="object")throw Error("Dossier invalide");const date=iso(r.date),endDate=r.endDate?iso(r.endDate):date;if(endDate<date)throw Error("Date de fin antérieure");const status=r.status??"pending";if(!Object.hasOwn(statuses,status))throw Error("Statut invalide");const qty=num(r.qty??1,1000,"Quantité",true);if(qty<1)throw Error("Quantité minimale : 1");const cents=r.cents===null||r.cents===undefined?null:num(r.cents,100000000,"Tarif",true),km=num(r.km??0,10000,"Kilométrage"),tolls=num(r.tolls??0,10000000,"Péages",true),cons=r.cons===null||r.cons===undefined?null:num(r.cons,100,"Consommation"),fuelPrice=r.fuelPrice===null||r.fuelPrice===undefined?null:num(r.fuelPrice,20,"Gazole");if(km>0&&(cons===null||fuelPrice===null))throw Error("Indique la consommation et le prix du gazole pour ce trajet");return{id:str(r.id??newId(),100,"Identifiant",true),date,endDate,start:time(r.start),end:time(r.end),type:str(r.type,200,"Libellé",true),client:str(r.client??"",150,"Client"),address:str(r.address??"",250,"Adresse"),city:str(r.city??"",100,"Commune"),ref:str(r.ref??"",250,"Référence"),nd:str(r.nd??"",30,"ND"),detail:str(r.detail??"",500,"Précision"),status,qty,cents,km,tolls,cons,fuelPrice}}
+function row(r){if(!r||typeof r!=="object")throw Error("Dossier invalide");const date=iso(r.date),endDate=r.endDate?iso(r.endDate):date;if(endDate<date)throw Error("Date de fin antérieure");const status=r.status??"pending";if(!Object.hasOwn(statuses,status))throw Error("Statut invalide");const qty=num(r.qty??1,1000,"Quantité",true);if(qty<1)throw Error("Quantité minimale : 1");const cents=r.cents===null||r.cents===undefined?null:num(r.cents,100000000,"Tarif",true),km=num(r.km??0,10000,"Kilométrage"),tolls=num(r.tolls??0,10000000,"Péages",true),cons=r.cons===null||r.cons===undefined?null:num(r.cons,100,"Consommation"),fuelPrice=r.fuelPrice===null||r.fuelPrice===undefined?null:num(r.fuelPrice,20,"Gazole");if(km>0&&(cons===null||fuelPrice===null))throw Error("Indique la consommation et le prix du gazole pour ce trajet");const bpu=r.bpu??"";if(typeof bpu!=="string"||(bpu&&!Object.hasOwn(BPU,bpu)))throw Error("Code BPU invalide");return{bpu,id:str(r.id??newId(),100,"Identifiant",true),date,endDate,start:time(r.start),end:time(r.end),type:str(r.type,200,"Libellé",true),client:str(r.client??"",150,"Client"),address:str(r.address??"",250,"Adresse"),city:str(r.city??"",100,"Commune"),ref:str(r.ref??"",250,"Référence"),nd:str(r.nd??"",30,"ND"),detail:str(r.detail??"",500,"Précision"),status,qty,cents,km,tolls,cons,fuelPrice}}
 function billable(r){return (r.status==="realisee"||r.status==="facturee")&&r.cents!==null}
 function costs(r){return Math.round(r.km*(r.cons??0)*(r.fuelPrice??0))}
 function totals(rows,month){const items=rows.filter(r=>r.date.startsWith(month));let revenue=0,count=0,pending=0,km=0,fuel=0,tolls=0;for(const r of items){if(billable(r)){revenue+=r.cents*r.qty;count+=r.qty}if(r.status!=="annulee"&&!billable(r))pending++;if(r.status!=="annulee"){km+=r.km;fuel+=costs(r);tolls+=r.tolls}}return{revenue,count,pending,km,fuel,tolls,net:revenue-fuel-tolls}}
@@ -14,5 +36,5 @@ function parseBackup(x){const obj=typeof x==="string"?JSON.parse(x):x;let rows;i
 function frenchDate(s){const m=s.match(/(\d{2})[\/.\-](\d{2})[\/.\-](\d{4})/);if(!m)return "";try{return iso(m[3]+"-"+m[2]+"-"+m[1])}catch{return ""}}
 function parseText(raw,fallback){if(typeof raw!=="string"||raw.length>100000)throw Error("Texte trop long");const norm=raw.replace(/\r/g,"").replace(/\u00a0/g," ");const pattern=/\bLot\s*[1Il]\s*R[Cc][Cce]\s*UIEST\b/gi;const matches=[...norm.matchAll(pattern)];const chunks=matches.length?matches.map((m,i)=>({label:m[0],text:norm.slice(m.index+m[0].length,i+1<matches.length?matches[i+1].index:norm.length)})):[];return chunks.map(({label,text})=>{const dates=[...text.matchAll(/(\d{2}[\/.\-]\d{2}[\/.\-]\d{4})\s+(\d{1,2})\s*[:hH]\s*(\d{2})/g)];const dt=dates[0]?frenchDate(dates[0][1]):fallback,ed=dates[1]?frenchDate(dates[1][1]):dt;const format=m=>m?m[2].padStart(2,"0")+":"+m[3]:"";let body=dates.length?text.slice(dates[dates.length>1?1:0].index+dates[dates.length>1?1:0][0].length):text;let arr=body.split("\n").map(v=>v.trim().replace(/^[\W_]+(?=[\p{L}\d])/u,"")).filter(v=>v&&!/^\d{1,2}\s*:\s*\d{2}$/.test(v)&&!/^[-–›<>]+$/.test(v));const addressIndex=arr.findIndex(v=>/^\d{1,4}\s*[, ]/.test(v)&&/\p{L}/u.test(v));const refIndex=arr.findIndex(v=>/\bPT\s*\d/i.test(v));const city=addressIndex>=0?(arr[addressIndex+1]??""):"";const addr=addressIndex>=0?arr[addressIndex]:"";const client=addressIndex>0?arr.slice(0,addressIndex).join(" "):arr[0]??"";const ref=refIndex>=0?arr.slice(refIndex,refIndex+2).join(" "):"";const nd=body.match(/\bND\s*[:=-]?\s*(0[1-9](?:[ .-]?\d{2}){4})\b/i)?.[1]??"";return{id:newId(),date:dt||fallback||"",endDate:ed||dt||fallback||"",start:format(dates[0]),end:format(dates[1]),type:label,client:client.slice(0,150),address:addr.slice(0,250),city:city.slice(0,100),ref:ref.slice(0,250),nd,status:"pending",qty:1,cents:null,km:0,tolls:0,cons:null,fuelPrice:null,detail:""}})}
 function fingerprint(r){return [r.date,r.start,r.type,r.client,r.address,r.ref].map(s=>String(s??"").trim().toLowerCase()).join("|")}
-const api={statuses,iso,num,row,billable,totals,legacy,parseBackup,parseText,fingerprint,newId};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.Fayan=api;
+const api={BPU,suggestBpu,statuses,iso,num,row,billable,totals,legacy,parseBackup,parseText,fingerprint,newId};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.Fayan=api;
 })(typeof globalThis!=="undefined"?globalThis:this);
