@@ -23,6 +23,8 @@ jobs:
           gradle-version: '8.10.2'
       - name: Tests des calculs
         run: node --test android/tests/model.test.cjs
+      - name: Installer les outils Android
+        uses: android-actions/setup-android@v3
       - name: SDK Android
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Compiler l'APK
