@@ -15,9 +15,12 @@ Après la vérification d’une capture, le prix du gazole est modifiable avant 
 ## Réglages du carburant (v2.5)
 Réglages permet d'enregistrer un nouveau prix du gazole et une consommation moyenne avec date d'effet. Les changements sont conservés sans écrasement dans la table privée `public.fayan_travel_settings` (schéma dans `fayan/travel-settings-schema.sql`), avec date d'enregistrement et RLS. Les jours non encore calculés utilisent le dernier réglage en vigueur à leur date ; les frais journaliers déjà enregistrés conservent leurs propres valeurs. Un prix ponctuel reste modifiable lors de la capture. Les nouvelles interventions sont préremplies en Réalisée, mais le statut peut être corrigé manuellement.
 
-## Version 2.10
+## Version 2.10 (historique, tarifs remplacés en 2.11)
 L’import est réservé aux captures du planning Orange. IQL et IQF correspondent à LSIM1. Les anciens dossiers et leurs montants sont conservés. SAV, SAVA et SAVA1 correspondent au tarif PMS (47 €) ; SANR, SAV sans rendez-vous, utilise 20 € à titre provisoire, dans l’attente du tarif confirmé. Le tarif historique FOMATEL de 45 € ne correspond pas nécessairement au contrat actuel. Le bouton Actualiser dans l’en-tête recharge les données Supabase sur tous les onglets connectés, conserve les brouillons et avertit en cas de frais/réglages non enregistrés.
 
 
 ## Version 2.11
-Remplace les anciens tarifs du palier 1 par les montants nets du récap Orange. PLPF1 retient le montant de juillet (58,12 € brut, 43,59 € net ; l'ancien récap d'août indiquait 58,13 €). PMS/SAV/SAVA génériques restent associés à SAVA1 et PLP générique à PLPF1 ; les codes explicites SAVA1 et SAVA2 sont distincts. F03/LSJT reste manuel faute de tarif de récap confirmé. Les réglages tarifaires individuels sont synchronisés dans `fayan_bpu_settings` et protégés par RLS ; ils s'appliquent aux nouvelles sélections, sans recalcul des dossiers existants. 
+Remplace les anciens tarifs du palier 1 par les montants nets du récap Orange. PLPF1 retient le montant de juillet (58,12 € brut, 43,59 € net ; l'ancien récap d'août indiquait 58,13 €). PMS/SAV/SAVA génériques restent associés à SAVA1 et PLP générique à PLPF1 ; les codes explicites SAVA1 et SAVA2 sont distincts. F03/LSJT reste manuel faute de tarif de récap confirmé. Les réglages tarifaires individuels sont synchronisés dans `fayan_bpu_settings` et protégés par RLS ; ils s'appliquent aux nouvelles sélections, sans recalcul des dossiers existants.
+
+## Versions 2.12–2.13
+L’import reste accessible par un seul bouton. Après analyse, le champ de texte se replie et la vue se place sur le premier dossier. La validation ouvre et affiche le dossier suivant encore à vérifier, puis amène aux frais et à l’enregistrement lorsque tous les dossiers sont vérifiés. Le compteur et le bouton indiquent le nombre de dossiers vérifiés. Le contrôle individuel, la détection des doublons et les montants historiques restent inchangés.
