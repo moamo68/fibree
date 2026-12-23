@@ -20,3 +20,5 @@ Dans Importer, choisir « Relevé manuscrit (photo / traits) », le mois et le n
 
 ## Version 2.7
 SANR est ajouté au tarif FOMATEL brut historique de 45 € (ancien récap STS de mai 2026), distinct du SAV Orange. La sélection manuelle, le BPU et les imports texte le reconnaissent. Le bouton Actualiser dans l’en-tête recharge les données Supabase sur tous les onglets connectés, conserve les brouillons et avertit en cas de frais/réglages non enregistrés. Pour les relevés manuscrits, les lectures OCR incomplètes sont signalées ; le texte préparé à partir de la photo dans ChatGPT peut être collé directement.
+
+Version 2.8 : les fragments OCR illisibles ne remplissent plus la page ; une alerte synthétique remplace la liste parasite lors d’une lecture manuscrite très faible. Les actions de collage et de saisie rapide restent accessibles.
