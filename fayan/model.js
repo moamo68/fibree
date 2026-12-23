@@ -8,6 +8,7 @@ const BPU=Object.freeze({
   PSER1:{label:"PSER",cents:1400},
   PLP_PSER:{label:"PLP + PSER",cents:5000},
   SAVA1:{label:"SAV simple",cents:2700},
+  SANR:{label:"SANR (FOMATEL)",cents:4500},
   F03_LSJT:{label:"F03 / LSJT",cents:400}
 });
 function suggestBpu(r){const s=[r.type,r.ref,r.detail].filter(Boolean).join(" ").toUpperCase();
@@ -17,6 +18,7 @@ function suggestBpu(r){const s=[r.type,r.ref,r.detail].filter(Boolean).join(" ")
  if(/\b(?:LSIM1|IQL|IQF)\b/.test(s))return "LSIM1";
  const plp=/\b(?:PLP1?|PLPF1?)\b/.test(s),pser=/\bPSER1?\b/.test(s);
  if(plp&&pser)return "PLP_PSER";if(plp)return "PLP1";if(pser)return "PSER1";
+ if(/\bSANR\b/.test(s))return "SANR";
  if(/\b(?:SAV|SAVA1)\b/.test(s))return "SAVA1";
  if(/\b(?:F03|LSJT)\b/.test(s))return "F03_LSJT";
  return "";
@@ -43,7 +45,7 @@ function potential(rows,date){return rows.filter(r=>r.date.startsWith(date)&&r.s
 function totals(rows,month,daily=[]){const items=rows.filter(r=>r.date.startsWith(month));const days=new Map(daily.filter(r=>r.work_date.startsWith(month)).map(r=>[r.work_date,r]));let revenue=0,count=0,pending=0,km=0,fuel=0,tolls=0;for(const r of items){if(billable(r)){revenue+=r.cents*r.qty;count+=r.qty}if(r.status!=="annulee"&&!billable(r))pending++;if(r.status!=="annulee"){if(!days.has(r.date)){km+=r.km;fuel+=costs(r)}tolls+=r.tolls}}for(const r of days.values()){km+=r.distance_m/1000;fuel+=travelFuel(r)}return{revenue,count,pending,km,fuel,tolls,net:revenue-fuel-tolls}}
 function frenchDate(s){const m=s.match(/(\d{2})[\/.\-](\d{2})[\/.\-](\d{4})/);if(!m)return "";try{return iso(m[3]+"-"+m[2]+"-"+m[1])}catch{return ""}}
 function parseText(raw,fallback){if(typeof raw!=="string"||raw.length>100000)throw Error("Texte trop long");const norm=raw.replace(/\r/g,"").replace(/\u00a0/g," ");const pattern=/\bLot\s*[1Il]\s*R[Cc][Cce]\s*UIEST\b/gi;const matches=[...norm.matchAll(pattern)];const chunks=matches.length?matches.map((m,i)=>({label:m[0],text:norm.slice(m.index+m[0].length,i+1<matches.length?matches[i+1].index:norm.length)})):[];return chunks.map(({label,text})=>{const dates=[...text.matchAll(/(\d{2}[\/.\-]\d{2}[\/.\-]\d{4})\s+(\d{1,2})\s*[:hH]\s*(\d{2})/g)];const dt=dates[0]?frenchDate(dates[0][1]):fallback,ed=dates[1]?frenchDate(dates[1][1]):dt;const format=m=>m?m[2].padStart(2,"0")+":"+m[3]:"";let body=dates.length?text.slice(dates[dates.length>1?1:0].index+dates[dates.length>1?1:0][0].length):text;let arr=body.split("\n").map(v=>v.trim().replace(/^[\W_]+(?=[\p{L}\d])/u,"")).filter(v=>v&&!/^\d{1,2}\s*:\s*\d{2}$/.test(v)&&!/^[-–›<>]+$/.test(v));const addressIndex=arr.findIndex(v=>/^\d{1,4}\s*[, ]/.test(v)&&/\p{L}/u.test(v));const refIndex=arr.findIndex(v=>/\bPT\s*\d/i.test(v));const city=addressIndex>=0?(arr[addressIndex+1]??""):"";const addr=addressIndex>=0?arr[addressIndex]:"";const client=addressIndex>0?arr.slice(0,addressIndex).join(" "):arr[0]??"";const ref=refIndex>=0?arr.slice(refIndex,refIndex+2).join(" "):"";const nd=body.match(/\bND\s*[:=-]?\s*(0[1-9](?:[ .-]?\d{2}){4})\b/i)?.[1]??"";return{id:newId(),date:dt||fallback||"",endDate:ed||dt||fallback||"",start:format(dates[0]),end:format(dates[1]),type:label,client:client.slice(0,150),address:addr.slice(0,250),city:city.slice(0,100),ref:ref.slice(0,250),nd,status:"realisee",qty:1,cents:null,km:0,tolls:0,cons:null,fuelPrice:null,detail:""}})}
-const HAND_CODES=Object.freeze({IQL:"LSIM1",IQF:"LSIM1",LSIM1:"LSIM1",LSA1:"LSA1",LSOU1:"LSOU1",PMS:"PMS",PLP:"PLP1",PLP1:"PLP1",PSER:"PSER1",PSER1:"PSER1","PLP + PSER":"PLP_PSER",SAV:"SAVA1",SAVA:"SAVA1",SAVA1:"SAVA1",F03:"F03_LSJT",LSJT:"F03_LSJT"});
+const HAND_CODES=Object.freeze({IQL:"LSIM1",IQF:"LSIM1",LSIM1:"LSIM1",LSA1:"LSA1",LSOU1:"LSOU1",PMS:"PMS",PLP:"PLP1",PLP1:"PLP1",PSER:"PSER1",PSER1:"PSER1","PLP + PSER":"PLP_PSER",SAV:"SAVA1",SAVA:"SAVA1",SAVA1:"SAVA1",SANR:"SANR",F03:"F03_LSJT",LSJT:"F03_LSJT"});
 function handCode(raw){const code=String(raw).toUpperCase().trim().replace(/\s*\+\s*/g," + ");return Object.hasOwn(HAND_CODES,code)?HAND_CODES[code]:""}
 function handDraft(date,code,qty){code=String(code).toUpperCase().trim().replace(/\s*\+\s*/g," + ");const bpu=handCode(code);return {id:newId(),date,endDate:date,start:"",end:"",type:"Relevé manuscrit · "+code,client:"",address:"",city:"",ref:"",nd:"",detail:"Quantité groupée, relevé manuscrit",status:"realisee",qty,cents:bpu?BPU[bpu].cents:null,bpu,km:0,tolls:0,cons:null,fuelPrice:null,source:"handwritten"}}
 function handQuantity(raw){const v=raw.trim();if(!v)return 1;if(/^1{2,}$/.test(v))return "";if(/^\d{1,3}$/.test(v)&&Number(v)>0)return Number(v);const strokes=v.replace(/\s/g,"");if(/^[IiLl|/\\]+$/.test(strokes))return strokes.length;return ""}
