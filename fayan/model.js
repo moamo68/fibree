@@ -8,7 +8,7 @@ const BPU=Object.freeze({
   PSER1:{label:"PSER",cents:1400},
   PLP_PSER:{label:"PLP + PSER",cents:5000},
   SAVA1:{label:"SAV / PMS (ancien code)",cents:4700},
-  SANR:{label:"SAV sans rendez-vous",cents:4500},
+  SANR:{label:"SAV sans rendez-vous (provisoire)",cents:2000},
   F03_LSJT:{label:"F03 / LSJT",cents:400}
 });
 function suggestBpu(r){const s=[r.type,r.ref,r.detail].filter(Boolean).join(" ").toUpperCase();
