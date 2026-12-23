@@ -17,7 +17,9 @@ window.FayanCloud=(()=>{
  async function archive(id,restore){const {data,error}=await db().from("fayan_jobs").update({archived_at:restore?null:new Date().toISOString()}).eq("job_id",id).select("job_id").single();check(error);if(data?.job_id!==id)throw Error("Modification non confirmée.")}
  async function listTravel(){const out=[];for(let i=0;;i+=250){const {data,error}=await db().from("fayan_daily_travel").select("work_date,distance_m,consumption_l100,fuel_price_cents,departure,method,route_signature").order("work_date").range(i,i+249);check(error);out.push(...data);if(data.length<250)break}return out}
  async function putTravel(row){const {data,error}=await db().from("fayan_daily_travel").upsert({...row,user_id:FAYAN_ACCOUNT_ID},{onConflict:"user_id,work_date"}).select("work_date").single();check(error);if(data?.work_date!==row.work_date)throw Error("Frais non confirmés. Actualise les interventions.")}
+ async function listRates(){const out=[];for(let i=0;;i+=250){const {data,error}=await db().from("fayan_travel_settings").select("id,effective_date,created_at,consumption_l100,fuel_price_cents").order("effective_date",{ascending:false}).order("created_at",{ascending:false}).order("id",{ascending:false}).range(i,i+249);check(error);out.push(...data);if(data.length<250)break}return out}
+ async function addRate(row){const {data,error}=await db().from("fayan_travel_settings").insert(row).select("id").single();check(error);if(!data?.id)throw Error("Réglage non confirmé. Actualise les données.")}
  function onLogout(callback){return db().auth.onAuthStateChange(event=>{if(event==="SIGNED_OUT")callback()})}
- return {session,login,logout,list,createMany,put,archive,listTravel,putTravel,onLogout};
+ return {session,login,logout,list,createMany,put,archive,listTravel,putTravel,listRates,addRate,onLogout};
 })();
 
