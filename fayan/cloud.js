@@ -2,13 +2,13 @@
 // This publishable key is intentionally public. Access is enforced by Supabase RLS.
 const FAYAN_URL="https://kmfnftgimbtfnadykiop.supabase.co";
 const FAYAN_PUBLIC_KEY="sb_publishable_8cEafIFUC08y-GeWptEChA_yyEG--AU";
-const FAYAN_ACCOUNT="anais@fibree.invalid";
+const FAYAN_ACCOUNT_ID="057833e8-61d4-454e-aea2-e4599d9b3c4a";
 window.FayanCloud=(()=>{
  let client;
  function db(){if(!client){if(!window.supabase)throw Error("Connexion Supabase indisponible. Recharge la page.");client=window.supabase.createClient(FAYAN_URL,FAYAN_PUBLIC_KEY,{auth:{storageKey:"fayan-anais-auth-v1",detectSessionInUrl:false,persistSession:true,autoRefreshToken:true}})}return client}
  function check(error){if(error)throw Error("Supabase : "+error.message)}
- async function session(){const {data,error}=await db().auth.getSession();check(error);if(!data.session)return null;const {data:u,error:e}=await db().auth.getUser();check(e);if(u.user?.email!==FAYAN_ACCOUNT)throw Error("Compte non autorisé.");return u.user}
- async function login(password){const {data,error}=await db().auth.signInWithPassword({email:FAYAN_ACCOUNT,password});check(error);if(data.user?.email!==FAYAN_ACCOUNT)throw Error("Compte non autorisé.");return data.user}
+ async function session(){const {data,error}=await db().auth.getSession();check(error);if(!data.session)return null;const {data:u,error:e}=await db().auth.getUser();check(e);if(u.user?.id!==FAYAN_ACCOUNT_ID)throw Error("Compte non autorisé.");return u.user}
+ async function login(password){const response=await fetch(FAYAN_URL+"/functions/v1/fayan-password-login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password}),cache:"no-store"});const result=await response.json();if(!response.ok)throw Error(result.error||"Connexion impossible.");const {data,error}=await db().auth.setSession({access_token:result.access_token,refresh_token:result.refresh_token});check(error);if(data.user?.id!==FAYAN_ACCOUNT_ID){await db().auth.signOut({scope:"local"});throw Error("Compte non autorisé.")}return data.user}
  async function logout(){const {error}=await db().auth.signOut({scope:"local"});check(error)}
  async function list(){const out=[];for(let i=0;;i+=250){const {data,error}=await db().from("fayan_jobs").select("job_id,payload,archived_at").order("job_id").range(i,i+249);check(error);out.push(...data);if(data.length<250)break}return out}
  const encode=r=>({job_id:r.id,payload:r});
