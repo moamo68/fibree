@@ -1,24 +1,53 @@
 (function(root){"use strict";
 const BPU=Object.freeze({
-  LSA1:{label:"Pavillon aérien",cents:12600},
-  LSOU1:{label:"Pavillon souterrain",cents:10000},
-  LSIM1:{label:"Immeuble",cents:5100},
-  PMS:{label:"SAV / SAVA",cents:4700},
-  PLP1:{label:"PLP",cents:3600},
-  PSER1:{label:"PSER",cents:1400},
-  PLP_PSER:{label:"PLP + PSER",cents:5000},
-  SAVA1:{label:"SAV / PMS (ancien code)",cents:4700},
-  SANR:{label:"SAV sans rendez-vous (provisoire)",cents:2000},
-  F03_LSJT:{label:"F03 / LSJT",cents:400}
+  LSA1:{label:"Pavillon aérien 1",cents:14625},
+  LSA2:{label:"Pavillon aérien 2",cents:13163},
+  LSOU1:{label:"Pavillon souterrain 1",cents:11025},
+  LSOU2:{label:"Pavillon souterrain 2",cents:9900},
+  LSIM1:{label:"Immeuble 1",cents:5625},
+  LSIM2:{label:"Immeuble 2",cents:5063},
+  SAVA1:{label:"SAV 1",cents:3713},
+  SAVA2:{label:"SAV 2",cents:3319},
+  SANR:{label:"SAV sans rendez-vous",cents:3375},
+  PLPF1:{label:"PLP façade 1",cents:4359},
+  PLPF2:{label:"PLP façade 2",cents:3923},
+  CPLP1:{label:"CPLP 1",cents:4050},
+  CPLP2:{label:"CPLP 2",cents:3645},
+  PLPM1:{label:"PLPM 1",cents:3234},
+  PLPM2:{label:"PLPM 2",cents:2911},
+  PLPE1:{label:"PLPE 1",cents:5653},
+  PLPS:{label:"PLPS",cents:1547},
+  PSER1:{label:"PSER 1",cents:4444},
+  PSER2:{label:"PSER 2",cents:3994},
+  RPLP1:{label:"RPLP 1",cents:2925},
+  ETUTC:{label:"ETUTC",cents:5231},
+  ETCFO:{label:"ETCFO",cents:3797},
+  ISES1:{label:"ISES 1",cents:3713},
+  ISES2:{label:"ISES 2",cents:3341},
+  SVSS1:{label:"SVSS 1",cents:4444},
+  RCRR:{label:"RCRR",cents:1125},
+  ZERO:{label:"ZERO",cents:0},
+  PLP_PSER:{label:"PLPF1 + PSER1",cents:8804},
+  F03_LSJT:{label:"F03 / LSJT (à confirmer)",cents:null},
+  PMS:{label:"SAV / PMS (SAVA1 par défaut)",cents:3713},
+  PLP1:{label:"PLP (PLPF1 par défaut)",cents:4359}
 });
+const BPU_ALIASES=Object.freeze({PMS:"SAVA1",PLP1:"PLPF1"});
+function canonicalBpu(code){return BPU_ALIASES[code]??code}
+function bpuCents(code,overrides={}){const key=canonicalBpu(code);return Object.hasOwn(overrides,key)?overrides[key]:BPU[key]?.cents??null}
 function suggestBpu(r){const s=[r.type,r.ref,r.detail].filter(Boolean).join(" ").toUpperCase();
  if(/\bSANR(?:FTH)?\b|\bSAV\s+SANS\s+(?:RDV|RENDEZ[ -]VOUS)\b/.test(s))return "SANR";
- if(/\b(?:PMS(?:FTH)?|SAV|SAVA(?:1)?(?:FTH)?)\b/.test(s))return "PMS";
- if(/\b(?:LSA1|LSAF1)\b/.test(s))return "LSA1";
- if(/\bLSOU1\b/.test(s))return "LSOU1";
- if(/\b(?:LSIM1|IQL|IQF)\b/.test(s))return "LSIM1";
- const plp=/\b(?:PLP1?|PLPF1?)\b/.test(s),pser=/\bPSER1?\b/.test(s);
- if(plp&&pser)return "PLP_PSER";if(plp)return "PLP1";if(pser)return "PSER1";
+ if(/\bSAVA2(?:FTH)?\b/.test(s))return "SAVA2";
+ if(/\bSAVA1(?:FTH)?\b/.test(s))return "SAVA1";
+ if(/\b(?:PMS(?:FTH)?|SAV|SAVA(?:FTH)?)\b/.test(s))return "PMS";
+ if(/\b(?:PLP1?|PLPF1)\b/.test(s)&&/\bPSER1?\b/.test(s))return "PLP_PSER";
+ for(const code of Object.keys(BPU).filter(k=>!["PMS","PLP1","PLP_PSER","F03_LSJT","SAVA1","SAVA2","SANR"].includes(k))){
+  if(new RegExp("\\b"+code+"(?:FTH)?\\b").test(s))return code;
+ }
+ if(/\bLSAF1\b/.test(s))return "LSA1";
+ if(/\b(?:IQL|IQF)\b/.test(s))return "LSIM1";
+ if(/\bPLP1?\b/.test(s))return "PLP1";
+ if(/\bPSER\b/.test(s))return "PSER1";
  if(/\b(?:F03|LSJT)\b/.test(s))return "F03_LSJT";
  return "";
 }
@@ -45,5 +74,5 @@ function totals(rows,month,daily=[]){const items=rows.filter(r=>r.date.startsWit
 function frenchDate(s){const m=s.match(/(\d{2})[\/.\-](\d{2})[\/.\-](\d{4})/);if(!m)return "";try{return iso(m[3]+"-"+m[2]+"-"+m[1])}catch{return ""}}
 function parseText(raw,fallback){if(typeof raw!=="string"||raw.length>100000)throw Error("Texte trop long");const norm=raw.replace(/\r/g,"").replace(/\u00a0/g," ");const pattern=/\bLot\s*[1Il]\s*R[Cc][Cce]\s*UIEST\b/gi;const matches=[...norm.matchAll(pattern)];const chunks=matches.length?matches.map((m,i)=>({label:m[0],text:norm.slice(m.index+m[0].length,i+1<matches.length?matches[i+1].index:norm.length)})):[];return chunks.map(({label,text})=>{const dates=[...text.matchAll(/(\d{2}[\/.\-]\d{2}[\/.\-]\d{4})\s+(\d{1,2})\s*[:hH]\s*(\d{2})/g)];const dt=dates[0]?frenchDate(dates[0][1]):fallback,ed=dates[1]?frenchDate(dates[1][1]):dt;const format=m=>m?m[2].padStart(2,"0")+":"+m[3]:"";let body=dates.length?text.slice(dates[dates.length>1?1:0].index+dates[dates.length>1?1:0][0].length):text;let arr=body.split("\n").map(v=>v.trim().replace(/^[\W_]+(?=[\p{L}\d])/u,"")).filter(v=>v&&!/^\d{1,2}\s*:\s*\d{2}$/.test(v)&&!/^[-–›<>]+$/.test(v));const addressIndex=arr.findIndex(v=>/^\d{1,4}\s*[, ]/.test(v)&&/\p{L}/u.test(v));const refIndex=arr.findIndex(v=>/\bPT\s*\d/i.test(v));const city=addressIndex>=0?(arr[addressIndex+1]??""):"";const addr=addressIndex>=0?arr[addressIndex]:"";const client=addressIndex>0?arr.slice(0,addressIndex).join(" "):arr[0]??"";const ref=refIndex>=0?arr.slice(refIndex,refIndex+2).join(" "):"";const nd=body.match(/\bND\s*[:=-]?\s*(0[1-9](?:[ .-]?\d{2}){4})\b/i)?.[1]??"";return{id:newId(),date:dt||fallback||"",endDate:ed||dt||fallback||"",start:format(dates[0]),end:format(dates[1]),type:label,client:client.slice(0,150),address:addr.slice(0,250),city:city.slice(0,100),ref:ref.slice(0,250),nd,status:"realisee",qty:1,cents:null,km:0,tolls:0,cons:null,fuelPrice:null,detail:""}})}
 function fingerprint(r){if(r.source==="handwritten")return [r.date,"handwritten",r.type].map(v=>String(v).toLowerCase().trim()).join("|");return [r.date,r.start,r.type,r.client,r.address,r.ref].map(s=>String(s??"").trim().toLowerCase()).join("|")}
-const api={BPU,suggestBpu,statuses,iso,num,row,billable,totals,travel,rate,rateOrder,ratesAt,travelFuel,travelLiters,routeJobs,routeSignature,potential,DEPARTURE,CONSUMPTION,FUEL_CENTS,parseText,fingerprint,newId};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.Fayan=api;
+const api={BPU,canonicalBpu,bpuCents,suggestBpu,statuses,iso,num,row,billable,totals,travel,rate,rateOrder,ratesAt,travelFuel,travelLiters,routeJobs,routeSignature,potential,DEPARTURE,CONSUMPTION,FUEL_CENTS,parseText,fingerprint,newId};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.Fayan=api;
 })(typeof globalThis!=="undefined"?globalThis:this);

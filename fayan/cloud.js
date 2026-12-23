@@ -19,7 +19,9 @@ window.FayanCloud=(()=>{
  async function putTravel(row){const {data,error}=await db().from("fayan_daily_travel").upsert({...row,user_id:FAYAN_ACCOUNT_ID},{onConflict:"user_id,work_date"}).select("work_date").single();check(error);if(data?.work_date!==row.work_date)throw Error("Frais non confirmés. Actualise les interventions.")}
  async function listRates(){const out=[];for(let i=0;;i+=250){const {data,error}=await db().from("fayan_travel_settings").select("id,effective_date,created_at,consumption_l100,fuel_price_cents").order("effective_date",{ascending:false}).order("created_at",{ascending:false}).order("id",{ascending:false}).range(i,i+249);check(error);out.push(...data);if(data.length<250)break}return out}
  async function addRate(row){const {data,error}=await db().from("fayan_travel_settings").insert(row).select("id").single();check(error);if(!data?.id)throw Error("Réglage non confirmé. Actualise les données.")}
+ async function listBpu(){const {data,error}=await db().from("fayan_bpu_settings").select("code,cents");check(error);return data}
+ async function putBpu(code,cents){const {data,error}=await db().from("fayan_bpu_settings").upsert({user_id:FAYAN_ACCOUNT_ID,code,cents},{onConflict:"user_id,code"}).select("code").single();check(error);if(data?.code!==code)throw Error("Tarif non confirmé. Actualise les données.")}
  function onLogout(callback){return db().auth.onAuthStateChange(event=>{if(event==="SIGNED_OUT")callback()})}
- return {session,login,logout,list,createMany,put,archive,listTravel,putTravel,listRates,addRate,onLogout};
+ return {session,login,logout,list,createMany,put,archive,listTravel,putTravel,listRates,addRate,listBpu,putBpu,onLogout};
 })();
 
