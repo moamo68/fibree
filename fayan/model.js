@@ -1,47 +1,53 @@
 (function(root){"use strict";
 const BPU=Object.freeze({
-  LSA1:{label:"Pavillon aérien 1",cents:14625},
-  LSA2:{label:"Pavillon aérien 2",cents:13163},
-  LSOU1:{label:"Pavillon souterrain 1",cents:11025},
-  LSOU2:{label:"Pavillon souterrain 2",cents:9900},
-  LSIM1:{label:"Immeuble 1",cents:5625},
-  LSIM2:{label:"Immeuble 2",cents:5063},
-  SAVA1:{label:"SAV 1",cents:3713},
-  SAVA2:{label:"SAV 2",cents:3319},
-  SANR:{label:"SAV sans rendez-vous",cents:3375},
-  PLPF1:{label:"PLP façade 1",cents:4359},
-  PLPF2:{label:"PLP façade 2",cents:3923},
-  CPLP1:{label:"CPLP 1",cents:4050},
-  CPLP2:{label:"CPLP 2",cents:3645},
-  PLPM1:{label:"PLPM 1",cents:3234},
-  PLPM2:{label:"PLPM 2",cents:2911},
-  PLPE1:{label:"PLPE 1",cents:5653},
-  PLPS:{label:"PLPS",cents:1547},
-  PSER1:{label:"PSER 1",cents:4444},
-  PSER2:{label:"PSER 2",cents:3994},
-  RPLP1:{label:"RPLP 1",cents:2925},
-  ETUTC:{label:"ETUTC",cents:5231},
-  ETCFO:{label:"ETCFO",cents:3797},
-  ISES1:{label:"ISES 1",cents:3713},
-  ISES2:{label:"ISES 2",cents:3341},
-  SVSS1:{label:"SVSS 1",cents:4444},
-  RCRR:{label:"RCRR",cents:1125},
-  ZERO:{label:"ZERO",cents:0},
-  PLP_PSER:{label:"PLPF1 + PSER1",cents:8804},
+  LSIM1:{label:"Raccordement immeuble – niveau 1",cents:5472},
+  LSIM2:{label:"Raccordement immeuble – niveau 2",cents:4925},
+  LSIMP:{label:"Complément raccordement immeuble",cents:1227},
+  LSOU1:{label:"Raccordement souterrain – niveau 1",cents:10725},
+  LSOU2:{label:"Raccordement souterrain – niveau 2",cents:9631},
+  LSOUP:{label:"Complément raccordement souterrain",cents:2620},
+  LSA1:{label:"Raccordement aérien / façade – niveau 1",cents:14227},
+  LSA2:{label:"Raccordement aérien / façade – niveau 2",cents:12804},
+  LSAFP:{label:"Complément raccordement aérien / façade",cents:2641},
+  CPLP1:{label:"Confirmation PLP – niveau 1",cents:3940},
+  CPLP2:{label:"Confirmation PLP – niveau 2",cents:3546},
+  PLPF1:{label:"PLP avec reprise / pose PTO – niveau 1",cents:4241},
+  PLPF2:{label:"PLP avec reprise / pose PTO – niveau 2",cents:3817},
+  RPLP1:{label:"Reprise PLP",cents:2845},
+  JRPM1:{label:"Jarretière / brassage au PM",cents:1751},
+  SAVA1:{label:"SAV – niveau 1",cents:3612},
+  SAVA2:{label:"SAV – niveau 2",cents:3228},
+  SANR:{label:"SAV non reproduit / intervention PM",cents:3283},
+  SANR2:{label:"SAV non reproduit – niveau 2",cents:2955},
+  PSER1:{label:"Prestation experte / service – niveau 1",cents:4323},
+  PSER2:{label:"Prestation experte / service – niveau 2",cents:3885},
+  ETCFO:{label:"Étude / construction FO (suite PRV DMS)",cents:3694},
+  ISES1:{label:"Accès construit (DMS)",cents:3612},
+  ZERO:{label:"Intervention non facturable (reprise)",cents:0},
+  PLPM1:{label:"PLPM1 (hors nouveau BPU, tarif à confirmer)",cents:null},
+  PLPM2:{label:"PLPM2 (hors nouveau BPU, tarif à confirmer)",cents:null},
+  PLPE1:{label:"PLPE1 (hors nouveau BPU, tarif à confirmer)",cents:null},
+  PLPS:{label:"PLPS (hors nouveau BPU, tarif à confirmer)",cents:null},
+  ETUTC:{label:"ETUTC (hors nouveau BPU, tarif à confirmer)",cents:null},
+  ISES2:{label:"ISES2 (hors nouveau BPU, tarif à confirmer)",cents:null},
+  SVSS1:{label:"SVSS1 (hors nouveau BPU, tarif à confirmer)",cents:null},
+  RCRR:{label:"RCRR (hors nouveau BPU, tarif à confirmer)",cents:null},
+  PLP_PSER:{label:"PLPF1 + PSER1",cents:8564},
   F03_LSJT:{label:"F03 / LSJT (à confirmer)",cents:null},
-  PMS:{label:"SAV / PMS (SAVA1 par défaut)",cents:3713},
-  PLP1:{label:"PLP (PLPF1 par défaut)",cents:4359}
+  PMS:{label:"SAV / PMS (SAVA1 par défaut)",cents:3612},
+  PLP1:{label:"PLP (PLPF1 par défaut)",cents:4241}
 });
 const BPU_ALIASES=Object.freeze({PMS:"SAVA1",PLP1:"PLPF1"});
 function canonicalBpu(code){return BPU_ALIASES[code]??code}
 function bpuCents(code,overrides={}){const key=canonicalBpu(code);return Object.hasOwn(overrides,key)?overrides[key]:BPU[key]?.cents??null}
 function suggestBpu(r){const s=[r.type,r.ref,r.detail].filter(Boolean).join(" ").toUpperCase();
+ if(/\bSANR2(?:FTH)?\b/.test(s))return "SANR2";
  if(/\bSANR(?:FTH)?\b|\bSAV\s+SANS\s+(?:RDV|RENDEZ[ -]VOUS)\b/.test(s))return "SANR";
  if(/\bSAVA2(?:FTH)?\b/.test(s))return "SAVA2";
  if(/\bSAVA1(?:FTH)?\b/.test(s))return "SAVA1";
  if(/\b(?:PMS(?:FTH)?|SAV|SAVA(?:FTH)?)\b/.test(s))return "PMS";
  if(/\b(?:PLP1?|PLPF1)\b/.test(s)&&/\bPSER1?\b/.test(s))return "PLP_PSER";
- for(const code of Object.keys(BPU).filter(k=>!["PMS","PLP1","PLP_PSER","F03_LSJT","SAVA1","SAVA2","SANR"].includes(k))){
+ for(const code of Object.keys(BPU).filter(k=>!["PMS","PLP1","PLP_PSER","F03_LSJT","SAVA1","SAVA2","SANR","SANR2"].includes(k))){
   if(new RegExp("\\b"+code+"(?:FTH)?\\b").test(s))return code;
  }
  if(/\bLSAF1\b/.test(s))return "LSA1";
