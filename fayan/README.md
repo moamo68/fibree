@@ -33,3 +33,11 @@ Actualisation des 24 codes du bordereau RCC Strasbourg. Ajout de LSIMP, LSOUP, L
 ## Version 2.15 — Import de plusieurs captures
 Sélection multiple de JPG/PNG/WEBP (10 Mo maximum par image), OCR séquentiel sur l'appareil, progression et erreurs par fichier. Les dossiers non enregistrés restent disponibles entre les sélections. Les captures non reconnues peuvent être corrigées dans le texte OCR. Les doublons fiables dans le lot ou dans l'historique actif/supprimé sont ignorés (date, créneau et identité du dossier) ; les correspondances ambiguës exigent une confirmation avant import. Un identifiant déterministe pour les imports suffisamment identifiés protège également contre une seconde insertion identique. Pour plusieurs dates, le prix du carburant n'est pas répliqué sur les autres journées.
 Tests supplémentaires : `node fayan/import.test.cjs` (Playwright, OCR et stockage simulés, données fictives).
+
+### Version 2.16 — trois écrans Praxedo
+- Planning : dates avec années à deux ou quatre chiffres, créneaux, client et libellé. Le dossier garde sa date réelle.
+- Détails : extraction du client, Refint, ND, adresse, commune, type, RE PC et suggestion BPU. Un rapprochement par nom/référence non contradictoire n'est automatique que s'il correspond à un brouillon unique. Une date de bloc-note n'est jamais utilisée comme date du rendez-vous.
+- Articles : les codes et quantités reconnus sont rattachés explicitement au dossier choisi, y compris un dossier existant. Les matériels hors BPU ne sont pas facturés. Les articles connus sont cumulés au tarif configuré, le dossier compte toujours pour une seule intervention. Une quantité non lue doit être renseignée ; une nouvelle association remplace le montant précédent au lieu de l'ajouter.
+- Le mode sombre bénéficie d'une seconde lecture locale ciblée pour les petites quantités et les titres colorés.
+- Les captures d'articles identiques sans identifiant ne sont pas supprimées automatiquement : elles peuvent concerner plusieurs clients. Les captures non liées ne créent pas de dossier. Une fiche existante peut être complétée après contrôle et confirmation.
+- Tests avec données fictives : `node --test fayan/model.test.cjs fayan/import-flow.test.cjs`. Aucun screenshot ni donnée personnelle de test ne figure dans le dépôt.

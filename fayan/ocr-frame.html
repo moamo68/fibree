@@ -1,6 +1,27 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; worker-src blob: https://cdn.jsdelivr.net; img-src blob: data:; style-src 'none';"><title>Lecture OCR locale</title></head><body><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script><script>
 "use strict";
 let busy=false;
-window.addEventListener("message",async e=>{if(e.source!==parent||e.data?.kind!=="scan"||busy)return;const {id,file}=e.data;busy=true;let worker;const send=(kind,value)=>parent.postMessage({id,kind,value},"*");try{if(!window.Tesseract)throw Error("Moteur de reconnaissance indisponible");worker=await Tesseract.createWorker("fra",1,{cacheMethod:"none",workerPath:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",langPath:"https://tessdata.projectnaptha.com/4.0.0",corePath:"https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1",logger:m=>send("progress",m.status==="recognizing text"?"Lecture "+Math.round(m.progress*100)+" %":"Préparation du moteur de lecture…")});const result=await worker.recognize(file);send("result",result.data.text)}catch(err){send("error",String(err.message??err))}finally{if(worker)try{await worker.terminate()}catch{}busy=false}});
+// A second local pass for dark Praxedo views reveals small quantity pills and colored headings.
+async function darkContrast(file){
+ const bmp=await createImageBitmap(file);try{
+ const scale=Math.min(1,1800/bmp.width,3000/bmp.height),src=document.createElement("canvas");src.width=Math.round(bmp.width*scale);src.height=Math.round(bmp.height*scale);
+ const ctx=src.getContext("2d",{willReadFrequently:true});ctx.drawImage(bmp,0,0,src.width,src.height);const data=ctx.getImageData(0,0,src.width,src.height),a=data.data;let dark=0,samples=0;
+ for(let i=0;i<a.length;i+=160){samples++;if((a[i]*0.299+a[i+1]*0.587+a[i+2]*0.114)<105)dark++}if(dark/samples<0.7)return null;
+ for(let i=0;i<a.length;i+=4){const v=(a[i]*0.299+a[i+1]*0.587+a[i+2]*0.114)>=115?0:255;a[i]=a[i+1]=a[i+2]=v;a[i+3]=255}ctx.putImageData(data,0,0);
+ const out=document.createElement("canvas"),zoom=Math.min(1.8,1800/src.width,3200/src.height);out.width=Math.round(src.width*zoom);out.height=Math.round(src.height*zoom);out.getContext("2d").drawImage(src,0,0,out.width,out.height);return out;
+ }finally{bmp.close()}
+}
+const articleView=t=>/\b(?:Mes\s+articles|Articles\s+de\s+l.intervention)\b/i.test(t);
+const articleQtyCount=t=>(t.match(/^\s*[(\[]?\s*\d{1,3}\s*[)\]]?\s*$/gm)||[]).length;
+const detailView=t=>/\bRef\s*int\b/i.test(t)&&/\bAdresse\b/i.test(t);
+const heading=t=>t.match(/^\s*(PROD[ _.-]+FTTH[A-Z0-9_ .-]*|SAV\s+FTTH[^\n]*?)(?:\s*[“”«»^].*|\s*)$/mi)?.[1]?.trim()??"";
+async function improve(worker,file,raw,send){
+ if(!articleView(raw)&&!(detailView(raw)&&!heading(raw)))return raw;
+ try{const img=await darkContrast(file);if(!img)return raw;send("progress","Seconde lecture du thème sombre…");const alternative=(await worker.recognize(img)).data.text;
+ if(articleView(raw)&&articleView(alternative)&&articleQtyCount(alternative)>articleQtyCount(raw))return alternative;
+ if(detailView(raw)){const title=heading(alternative);if(title&&!heading(raw))return raw+"\n"+title}
+ }catch{}return raw;
+}
+window.addEventListener("message",async e=>{if(e.source!==parent||e.data?.kind!=="scan"||busy)return;const {id,file}=e.data;busy=true;let worker;const send=(kind,value)=>parent.postMessage({id,kind,value},"*");try{if(!window.Tesseract)throw Error("Moteur de reconnaissance indisponible");worker=await Tesseract.createWorker("fra",1,{cacheMethod:"none",workerPath:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",langPath:"https://tessdata.projectnaptha.com/4.0.0",corePath:"https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1",logger:m=>send("progress",m.status==="recognizing text"?"Lecture "+Math.round(m.progress*100)+" %":"Préparation du moteur de lecture…")});const result=await worker.recognize(file);send("result",await improve(worker,file,result.data.text,send))}catch(err){send("error",String(err.message??err))}finally{if(worker)try{await worker.terminate()}catch{}busy=false}});
 parent.postMessage({kind:"ready"},"*");
 </script></body></html>

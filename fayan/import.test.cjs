@@ -3,9 +3,9 @@ const root=path.resolve(__dirname,".."),types={".html":"text/html",".css":"text/
 const server=createServer((req,res)=>{try{const u=new URL(req.url,"http://127.0.0.1"),p=path.resolve(root,"."+u.pathname+(u.pathname.endsWith("/")?"index.html":""));if(!p.startsWith(root+path.sep))throw Error("path");res.setHeader("Content-Type",types[path.extname(p)]||"text/plain");res.end(fs.readFileSync(p))}catch(e){res.statusCode=404;res.end("Not found")}});
 const entry=(day,time,end,client,street,ref)=>["Lot 1 RCC UIEST",day+" "+time,day+" "+end,client,street,"Strasbourg",ref,"PMSFTH"].join("\n");
 const a=entry("28/12/2026","08:00","10:00","Client Exemple","12, Rue École","ABC PT 12345"),b=entry("28/12/2026","11:00","12:00","Autre Exemple","18 Rue Test","DEF PT 99999"),c=entry("29/12/2026","09:00","10:00","Troisième Exemple","20 Rue Test","GHI PT 88888");
-const fixture={"a.png":a,"b.jpg":a.replace("Rue École","RUE ECOLE")+"\n"+b,"c.webp":c,"error.png":null,"again.png":a};
+const fixture={"a.png":a,"b.jpg":a.replace("Rue École","RUE ECOLE")+"\n"+b,"c.webp":c,"error.png":null,"again.png":a,"plan.png":"Lot 1 RCC UIEST\nRendez-vous : 30/12/26 08:15\nAvant : 30/12/26 10:15\nClient Fictif\nRÉALISÉE","detail.png":"Détails\nPROD_FTTH_IMM_EST_PCF\nRefint: IQLFTH12345678\nND: 0300000000\nAdresse\n1, Rue Exemple\n67000 Strasbourg\nClient Client Fictif >","article.png":"Mes articles\nLSIM1 contrat RCC\nLSIM1\n1\nLSIMP\nLSIMP\n1","article2.png":"Mes articles\nCPLP1 contrat RCC\nCPLP1\n1"};
 const cloud=`window.testStore=new Map();window.FayanCloud={
- session:async()=>({id:"test"}),onLogout:()=>{},list:async()=>Array.from(testStore.values()),listTravel:async()=>[],listRates:async()=>[],listBpu:async()=>[],createMany:async rows=>{for(const r of rows)if(!testStore.has(r.id))testStore.set(r.id,{job_id:r.id,payload:r,archived_at:null})},logout:async()=>{}
+ session:async()=>({id:"test"}),onLogout:()=>{},list:async()=>Array.from(testStore.values()),listTravel:async()=>[],listRates:async()=>[],listBpu:async()=>[],createMany:async rows=>{for(const r of rows)if(!testStore.has(r.id))testStore.set(r.id,{job_id:r.id,payload:r,archived_at:null})},put:async r=>{testStore.set(r.id,{job_id:r.id,payload:r,archived_at:null})},logout:async()=>{}
 };`;
 const frame=`<!doctype html><script>const fixtures=${JSON.stringify(fixture)};addEventListener("message",e=>{if(e.source!==parent||e.data?.kind!=="scan")return;const {id,file}=e.data;const raw=fixtures[file.name];parent.postMessage({id,kind:raw==null?"error":"result",value:raw??"image illisible"},"*")});parent.postMessage({kind:"ready"},"*")</script>`;
 const files=(...names)=>names.map(name=>({name,mimeType:name.endsWith(".jpg")?"image/jpeg":name.endsWith(".webp")?"image/webp":name.endsWith(".pdf")?"application/pdf":"image/png",buffer:Buffer.from("fake-test-image-"+name)}));
@@ -33,6 +33,15 @@ const files=(...names)=>names.map(name=>({name,mimeType:name.endsWith(".jpg")?"i
  await p.locator('[data-page="importer"]').click();await p.locator("#imageInput").setInputFiles(files("again.png"));
  await p.waitForFunction(()=>document.querySelector("#scanStatus").textContent.includes("1 / 1 capture(s) lue(s)"));await p.locator(".draft").first().locator('input[type="checkbox"]').check();await p.locator("#saveDrafts").click();await p.waitForFunction(()=>!document.querySelector("#drafts").children.length);
  assert.equal(await p.evaluate(()=>testStore.size),3);assert.match(await p.locator("#toast").textContent(),/1 doublon/);
+ await p.locator("#imageInput").setInputFiles(files("article.png","detail.png","plan.png"));await p.waitForFunction(()=>document.querySelector("#scanStatus").textContent.includes("3 / 3 capture(s) lue(s)"));
+ assert.equal(await p.locator(".draft").count(),1);assert.equal(await p.locator("#attachments .panel").count(),1);
+ const select=p.locator("#attachments select");await select.selectOption(await select.locator('option[value^="draft:"]').first().getAttribute("value"));
+ await p.getByRole("button",{name:"Rattacher à ce dossier"}).click();await p.locator(".draft input[type=checkbox]").check();await p.locator("#saveDrafts").click();await p.locator("#calendar").waitFor({state:"visible"});
+ assert.equal(await p.evaluate(()=>testStore.size),4);assert.equal(await p.evaluate(()=>Array.from(testStore.values()).find(r=>r.payload.date==="2026-12-30").payload.cents),6699);
+ await p.locator('[data-page="importer"]').click();await p.locator("#imageInput").setInputFiles(files("article2.png"));await p.waitForFunction(()=>document.querySelector("#scanStatus").textContent.includes("1 / 1 capture(s) lue(s)"));assert.equal(await p.locator(".draft").count(),0);
+ const target=p.locator("#attachments select");await target.selectOption(await target.locator('option').filter({hasText:"Client Fictif"}).getAttribute("value"));
+ await p.getByRole("button",{name:"Rattacher à ce dossier"}).click();await p.locator(".draft input[type=checkbox]").check();await p.locator("#saveDrafts").click();await p.locator("#calendar").waitFor({state:"visible"});
+ assert.equal(await p.evaluate(()=>testStore.size),4);assert.equal(await p.evaluate(()=>Array.from(testStore.values()).find(r=>r.payload.date==="2026-12-30").payload.cents),3940);
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.querySelector("main").scrollWidth<=document.querySelector("main").clientWidth+1));assert.deepEqual(errors,[]);
  console.log(width+"px : import multiple, chevauchement, erreur isolée, doublon archivé, conservation des brouillons et des dates OK");await p.close();
  }

@@ -4,13 +4,13 @@ const money=c=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).
 const fmt=s=>new Date(s+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short",year:"numeric"});
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 const C=window.FayanCloud;
-let rows=[],archived=[],daily=[],rates=[],bpuOverrides={},travelDirty=false,rateDirty=false,calendarDay=today(),routeMethod="manual",routeSignature="",month=today().slice(0,7),jobId=null,timer,drafts=[],scanId=null,scanFile=null,scanTimer,scanBatch=null,scanReady=false,captureFuelDate=null,user=null,busy=false,epoch=0;
+let rows=[],archived=[],daily=[],rates=[],bpuOverrides={},travelDirty=false,rateDirty=false,calendarDay=today(),routeMethod="manual",routeSignature="",month=today().slice(0,7),jobId=null,timer,drafts=[],attachments=[],scanId=null,scanFile=null,scanTimer,scanBatch=null,scanReady=false,captureFuelDate=null,user=null,busy=false,epoch=0;
 const text=(id,val)=>$(id).textContent=val;
 function toast(message){if($("jobDialog").open){text("jobError",message);$("jobError").hidden=false;return}text("toast",message);$("toast").hidden=false;clearTimeout(timer);timer=setTimeout(()=>$("toast").hidden=true,3600)}
-function setBusy(value){busy=value;for(const id of ["loginButton","newJob","saveDrafts","deleteJob","refresh","logout","calculateRoute","saveTravel","calendarMonth","departure","dailyKm","dailyCons","dailyPrice","captureFuel","saveRate","rateDate","rateCons","rateFuel"])$(id).disabled=value;const submit=$("jobForm").querySelector('[type=submit]');submit.disabled=value;document.querySelectorAll("#calendarGrid button").forEach(b=>b.disabled=value);updateDraftProgress()}
+function setBusy(value){busy=value;for(const id of ["loginButton","newJob","saveDrafts","deleteJob","refresh","logout","calculateRoute","saveTravel","calendarMonth","departure","dailyKm","dailyCons","dailyPrice","captureFuel","saveRate","rateDate","rateCons","rateFuel"])$(id).disabled=value;const submit=$("jobForm").querySelector('[type=submit]');submit.disabled=value;document.querySelectorAll("#calendarGrid button").forEach(b=>b.disabled=value);updateDraftProgress();if(attachments.length)displayAttachments()}
 async function loadJobs(){const version=epoch,[stored,storedTravel,storedRates,storedBpu]=await Promise.all([C.list(),C.listTravel(),C.listRates(),C.listBpu()]);const active=[],removed=[];for(const record of stored){const row=M.row(record.payload);if(row.id!==record.job_id)throw Error("Identifiant de dossier incohérent.");if(record.archived_at)removed.push(row);else active.push(row)}if(version!==epoch||!user)throw Error("Session fermée.");rows=active;archived=removed;daily=storedTravel.map(M.travel);rates=storedRates.map(r=>({...M.rate(r),id:r.id,created_at:r.created_at}));bpuOverrides=Object.fromEntries(storedBpu.filter(r=>Object.hasOwn(M.BPU,r.code)&&M.canonicalBpu(r.code)===r.code).map(r=>[r.code,r.cents]));renderBpu();text("syncStatus","Synchronisé à "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}));render()}
 async function operation(task){if(busy||!user)return false;setBusy(true);try{await task();return true}catch(e){toast(e.message||"Opération impossible. Vérifie ta connexion.");return false}finally{setBusy(false)}}
-function lock(message="Saisis ton mot de passe."){epoch++;user=null;rows=[];archived=[];daily=[];rates=[];bpuOverrides={};drafts=[];captureFuelDate=null;if(scanBatch||scanId)stopScan("");text("scanDetails","");$("scanDetails").hidden=true;if($("jobDialog").open)$("jobDialog").close();$("ocrText").value="";displayDrafts();$("jobForm").reset();$("password").value="";$("toast").hidden=true;document.querySelector("nav").classList.add("hidden");$("refresh").classList.add("hidden");document.querySelectorAll(".page").forEach(s=>s.classList.toggle("hidden",s.id!=="login"));text("loginStatus",message);setBusy(false)}
+function lock(message="Saisis ton mot de passe."){epoch++;user=null;rows=[];archived=[];daily=[];rates=[];bpuOverrides={};drafts=[];attachments=[];captureFuelDate=null;if(scanBatch||scanId)stopScan("");text("scanDetails","");$("scanDetails").hidden=true;if($("jobDialog").open)$("jobDialog").close();$("ocrText").value="";displayDrafts();displayAttachments();$("jobForm").reset();$("password").value="";$("toast").hidden=true;document.querySelector("nav").classList.add("hidden");$("refresh").classList.add("hidden");document.querySelectorAll(".page").forEach(s=>s.classList.toggle("hidden",s.id!=="login"));text("loginStatus",message);setBusy(false)}
 async function unlock(authUser){user=authUser;epoch++;await loadJobs();if(!rows.some(r=>r.date===calendarDay)){calendarDay=defaultDay(month);renderCalendar()}document.querySelector("nav").classList.remove("hidden");$("refresh").classList.remove("hidden");show("dashboard")}
 $("loginForm").onsubmit=async e=>{e.preventDefault();if(busy)return;setBusy(true);text("loginStatus","Connexion…");try{const authUser=await C.login($("password").value);$("password").value="";await unlock(authUser)}catch(e){lock("Connexion impossible : "+e.message)}finally{setBusy(false)}};
 $("refresh").onclick=()=>{if((travelDirty||rateDirty)&&!confirm("Des frais ou réglages ne sont pas enregistrés. Actualiser quand même ?"))return;operation(async()=>{await loadJobs();toast("Données actualisées depuis Supabase")})};
@@ -76,48 +76,109 @@ function displayDrafts(){
   const box=el("details","panel draft"),summary=el("summary"),title=el("span","draft-title"),meta=el("span","draft-meta");
   box.open=i===openIndex;summary.append(title,meta);box.append(summary);
   const c=el("input");c.type="checkbox";c.checked=Boolean(r.reviewed);
-  function refresh(){title.textContent=(r.reviewed?"✓ ":"")+"Dossier "+(i+1)+(r.start?" · "+r.start:"");meta.textContent=[r.client||r.type,r.city,r.bpu?(r.bpu+" · "+(r.cents===null?"À confirmer":money(r.cents))):"",M.statuses[r.status]].filter(Boolean).join(" · ")}
+  function refresh(){title.textContent=(r.reviewed?"✓ ":"")+"Dossier "+(i+1)+" · "+(r.date?fmt(r.date):"date à vérifier")+(r.start?" · "+r.start:"");meta.textContent=[r.client||r.type,r.city,r.bpu?(r.bpu+" · "+(r.cents===null?"À confirmer":money(r.cents))):"",M.statuses[r.status]].filter(Boolean).join(" · ")}
   function changed(){r.reviewed=false;c.checked=false;refresh();updateDraftProgress()}
   refresh();
-  for(const [k,name,t] of [["date","Date","date"],["endDate","Date de fin","date"],["start","Début","time"],["end","Fin","time"],["type","Libellé Orange","text"],["client","Client","text"],["address","Adresse","text"],["city","Commune","text"],["ref","Référence dossier","text"],["nd","ND (facultatif)","text"]]){const label=el("label","",name),input=el("input");input.type=t;input.value=r[k]??"";input.addEventListener("input",()=>{r[k]=input.value;changed()});label.append(input);box.append(label)}
+  for(const [k,name,t] of [["date","Date","date"],["endDate","Date de fin","date"],["start","Début","time"],["end","Fin","time"],["type","Libellé Orange","text"],["client","Client","text"],["address","Adresse","text"],["city","Commune","text"],["ref","Référence dossier","text"],["nd","ND (facultatif)","text"],["detail","Précisions / articles BPU","text"]]){const label=el("label","",name),input=el("input");input.type=t;input.value=r[k]??"";input.addEventListener("input",()=>{r[k]=input.value;changed()});label.append(input);box.append(label)}
   const bpuLabel=el("label","","Code BPU"),bpuSelect=el("select");populateBpu(bpuSelect,r.bpu??"");bpuLabel.append(bpuSelect);box.append(bpuLabel);
-  const priceLabel=el("label","","Tarif unitaire (€)"),priceInput=el("input");priceInput.type="number";priceInput.min="0";priceInput.max="1000000";priceInput.step="0.01";priceInput.value=r.cents==null?"":(r.cents/100).toFixed(2);priceLabel.append(priceInput);box.append(priceLabel);
-  bpuSelect.onchange=()=>{r.bpu=bpuSelect.value;r.cents=tariff(r.bpu);priceInput.value=r.cents===null?"":(r.cents/100).toFixed(2);changed()};
+  const priceLabel=el("label","","Montant du dossier (€)"),priceInput=el("input");priceInput.type="number";priceInput.min="0";priceInput.max="1000000";priceInput.step="0.01";priceInput.value=r.cents==null?"":(r.cents/100).toFixed(2);priceLabel.append(priceInput);box.append(priceLabel);
+  bpuSelect.onchange=()=>{if((r.detail??"").includes("Articles BPU : ")&&!confirm("Changer le code BPU remplacera le montant cumulé des articles. Continuer ?")){bpuSelect.value=r.bpu??"";return}r.bpu=bpuSelect.value;r.cents=tariff(r.bpu);if((r.detail??"").includes("Articles BPU : ")){r.detail=r.detail.split("Articles BPU : ")[0].replace(/\s*·\s*$/,"").trim();r.reviewed=false;displayDrafts();displayAttachments()}else{priceInput.value=r.cents===null?"":(r.cents/100).toFixed(2);changed()}};
   priceInput.oninput=()=>{r.cents=priceInput.value===""?null:Math.round(Number(priceInput.value)*100);changed()};
   const statusLabel=el("label","","Statut"),statusSelect=el("select");statusSelect.dataset.field="status";
   for(const [code,label] of Object.entries(M.statuses)){const option=el("option","",label);option.value=code;statusSelect.append(option)}
   statusSelect.value=r.status;statusSelect.onchange=()=>{r.status=statusSelect.value;changed()};statusLabel.append(statusSelect);box.append(statusLabel);
 
   const check=el("label","check");c.onchange=()=>{if(c.checked){try{M.row(r)}catch(e){c.checked=false;toast(e.message);return}}r.reviewed=c.checked;refresh();updateDraftProgress();if(r.reviewed){box.open=false;const nextIndex=drafts.findIndex((item,index)=>index>i&&!item.reviewed);const remainingIndex=nextIndex>=0?nextIndex:drafts.findIndex(item=>!item.reviewed);const next=p.children[remainingIndex];if(next){next.open=true;next.querySelector("summary").focus({preventScroll:true});next.scrollIntoView({block:"start"})}else{$("saveDrafts").focus({preventScroll:true});$("captureTravel").scrollIntoView({block:"start"})}}};check.append(c,document.createTextNode("Informations vérifiées"));box.append(check);
-  const remove=el("button","link","Retirer ce dossier");remove.type="button";remove.onclick=()=>{drafts.splice(i,1);if(!drafts.length)text("parseStatus","Aucun dossier à enregistrer.");displayDrafts()};box.append(remove);
+  const remove=el("button","link","Retirer ce dossier");remove.type="button";remove.onclick=()=>{drafts.splice(i,1);if(!drafts.length)text("parseStatus","Aucun dossier à enregistrer.");displayDrafts();displayAttachments()};box.append(remove);
   box.addEventListener("toggle",()=>{if(box.open)for(const other of p.children)if(other!==box)other.open=false});
   p.append(box)
  })
 }
-function withTariffs(items){return items.map(r=>{const bpu=M.suggestBpu(r);return {...r,bpu,cents:bpu?tariff(bpu):null}})}
-function showDraftReview(){displayDrafts();if(drafts.length){$("manualImport").open=false;const first=$("drafts").querySelector("details[open]");first?.querySelector("summary").focus({preventScroll:true});first?.scrollIntoView({block:"start"})}}
+function withTariffs(items){return items.map(r=>{const bpu=r.bpu||M.suggestBpu(r);return {...r,bpu,cents:bpu?tariff(bpu):null}})}
+function attachDetail(r,d){const out=M.mergeDetails(r,d);if(!r.bpu&&out.bpu&&r.cents===null)out.cents=tariff(out.bpu);if(JSON.stringify(M.row(out))!==JSON.stringify(M.row(r)))out.reviewed=false;return out}
+function attachArticles(r,items){
+ if(r.qty!==1)throw Error("Les articles doivent être rattachés à une seule intervention.");
+ const values=M.articleValues(items,tariff),prefix="Articles BPU : ",other=(r.detail??"").split(prefix)[0].trim();
+ return {...r,bpu:values.bpu,cents:values.cents,detail:(other?other.slice(0,Math.max(0,498-prefix.length-values.label.length))+" · ":"")+prefix+values.label,reviewed:false};
+}
+function autoAttachDetails(){
+ let attached=0;attachments=attachments.filter(a=>{if(a.kind!=="details")return true;const matches=drafts.filter(r=>M.detailMatches(r,a.data));
+  if(matches.length!==1)return true;const i=drafts.indexOf(matches[0]);try{drafts[i]=attachDetail(drafts[i],a.data);attached++;return false}catch{return true}
+ });return attached
+}
+function importCapture(raw,name,fallback){
+ const capture=M.parseCapture(raw,fallback);
+ if(capture.kind==="planning"){const result=M.uniqueImports(withTariffs(capture.rows),drafts);drafts.push(...result.kept);return {found:result.kept.length,skipped:result.skipped}}
+ if(capture.kind==="details"){if(!capture.data.client&&!capture.data.ref&&!capture.data.nd)throw Error("Détails lus, mais pas de nom ni de référence exploitable.");attachments.push({...capture,name,id:M.newId()});return {found:0,skipped:0}}
+ if(capture.kind==="articles"){if(!capture.items.length)throw Error("Aucun code du BPU connu reconnu dans les articles.");attachments.push({...capture,name,id:M.newId()});return {found:0,skipped:0}}
+ throw Error("Type de capture non reconnu. Corrige le texte ou saisis le dossier manuellement.");
+}
+function displayAttachments(){
+ const root=$("attachments");root.hidden=!attachments.length;if(!attachments.length){root.replaceChildren?.();return}
+ root.replaceChildren();
+ const heading=el("h2","","Captures à rattacher ("+attachments.length+")");root.append(heading);
+ root.append(el("p","subtle","Les articles n’indiquent pas le client. Choisis leur dossier exact ; aucun dossier n’est créé à partir d’une liste d’articles."));
+ for(const a of attachments){
+  const box=el("div","panel"),title=el("strong","",a.kind==="details"?"Détails · "+(a.data.client||a.data.ref||"Client à identifier"):"Articles · "+a.items.map(x=>x.code).join(" + "));box.append(title,el("p","subtle",a.name));
+  if(a.kind==="details")box.append(el("p","subtle",[a.data.type,a.data.address,a.data.city,a.data.ref,a.data.nd].filter(Boolean).join(" · ")));
+  else for(const item of a.items){const l=el("label","",item.code+" · quantité"),input=el("input");input.type="number";input.min="1";input.max="1000";input.step="1";input.value=item.qty??"";input.oninput=()=>{item.qty=input.value===""?null:Number(input.value)};l.append(input);box.append(l)}
+  const label=el("label","","Rattacher au dossier"),select=el("select"),none=el("option","","Choisir le client et la date");none.value="";select.append(none);
+  const candidates=[...drafts.map(r=>({r,key:"draft:"+r.id})),...rows.filter(r=>r.source!=="handwritten"&&r.qty===1&&!drafts.some(d=>d.id===r.id)).map(r=>({r,key:"saved:"+r.id}))].sort((a,b)=>b.r.date.localeCompare(a.r.date)||a.r.start.localeCompare(b.r.start));
+  for(const {r,key} of candidates){const option=el("option","",[fmt(r.date),r.start,r.client||r.ref||r.type,key.startsWith("saved:")?"(enregistré)":"(brouillon)"].filter(Boolean).join(" · "));option.value=key;select.append(option)}
+  label.append(select);box.append(label);
+  const attach=el("button","primary","Rattacher à ce dossier");attach.type="button";attach.disabled=busy||Boolean(scanBatch);attach.onclick=()=>{if(busy||scanBatch)return;try{
+   const candidate=candidates.find(c=>c.key===select.value);if(!candidate)throw Error("Choisis un dossier.");
+   const isSaved=candidate.key.startsWith("saved:"),r=(isSaved?rows:drafts).find(x=>x.id===candidate.r.id);if(!r)throw Error("Ce dossier n’est plus disponible. Choisis un autre dossier.");
+   if(a.kind==="details"&&!M.detailMatches(r,a.data))throw Error("Le nom ou la référence ne correspond pas. Vérifie le dossier et corrige le texte si nécessaire.");
+   if(a.kind==="articles"&&!confirm("Associer ces articles à "+(r.client||r.ref||r.type)+" — "+fmt(r.date)+" ? Ils remplaceront le montant BPU du dossier, sans créer une autre intervention."))return;
+   const next=a.kind==="details"?attachDetail(r,a.data):attachArticles(r,a.items);next.reviewed=false;
+   if(isSaved){next._base=JSON.stringify(M.row(r));drafts.push(next)}else drafts[drafts.indexOf(r)]=next;
+   attachments=attachments.filter(x=>x.id!==a.id);displayDrafts();displayAttachments();toast("Capture rattachée. Vérifie le dossier.")
+  }catch(e){toast(e.message)}};
+  box.append(attach);
+  if(a.kind==="details"){
+   const dateLabel=el("label","","Pas de dossier correspondant ? Indique la vraie date du rendez-vous."),date=el("input");date.type="date";dateLabel.append(date);box.append(dateLabel);
+   const create=el("button","secondary","Créer un brouillon daté");create.type="button";create.disabled=busy||Boolean(scanBatch);create.onclick=()=>{if(busy||scanBatch)return;try{const dt=M.iso(date.value);
+    const duplicate=[...rows,...archived,...drafts].filter(r=>r.date===dt&&M.detailMatches(r,a.data));if(duplicate.length)throw Error("Un dossier correspondant existe déjà à cette date. Rattache les détails à celui-ci.");
+    drafts.push(...withTariffs([M.blankJob({...a.data,date:dt,endDate:dt})]));attachments=attachments.filter(x=>x.id!==a.id);displayDrafts();displayAttachments()
+   }catch(e){toast(e.message)}};box.append(create)
+  }
+  const discard=el("button","link","Ignorer cette capture");discard.type="button";discard.disabled=busy||Boolean(scanBatch);discard.onclick=()=>{if(busy||scanBatch)return;attachments=attachments.filter(x=>x.id!==a.id);displayAttachments()};box.append(discard);root.append(box)
+ }
+}
+function showDraftReview(){displayDrafts();displayAttachments();if(attachments.length){$("attachments").scrollIntoView({block:"start"});return}if(drafts.length){$("manualImport").open=false;const first=$("drafts").querySelector("details[open]");first?.querySelector("summary").focus({preventScroll:true});first?.scrollIntoView({block:"start"})}}
 $("analyse").onclick=()=>{if(busy||scanBatch||!user)return;try{
- const parsed=withTariffs(M.parseImportText($("ocrText").value,$("fallbackDate").value));if(!parsed.length){text("parseStatus","Aucun libellé Lot 1 RCC UIEST reconnu. Corrige le texte OCR ou saisis le dossier manuellement.");return}
- if(drafts.length&&!confirm("Ré-analyser le texte ? Les corrections manuelles des dossiers non enregistrés seront remplacées."))return;
- const result=M.uniqueImports(parsed);drafts=result.kept;captureFuelDate=null;showDraftReview();if(result.skipped)toast(result.skipped+" doublon(s) dans les captures ignoré(s).")
+ if((drafts.length||attachments.length)&&!confirm("Ré-analyser le texte ? Les corrections et rattachements non enregistrés seront remplacés."))return;
+ const parts=$("ocrText").value.split(/\n\s*--- CAPTURE ---\s*\n/);drafts=[];attachments=[];let skipped=0;const issues=[];
+ parts.forEach((raw,i)=>{if(!raw.trim())return;try{skipped+=importCapture(raw,"Capture "+(i+1),$("fallbackDate").value).skipped}catch(e){issues.push("Capture "+(i+1)+" : "+e.message)}});
+ autoAttachDetails();captureFuelDate=null;showDraftReview();if(issues.length){text("scanDetails",issues.join(" • "));$("scanDetails").hidden=false}if(!drafts.length&&!attachments.length)text("parseStatus","Aucun dossier ni article reconnu.");if(skipped)toast(skipped+" doublon(s) dans les captures ignoré(s).")
  }catch(e){text("parseStatus",e.message)}};
 async function stableImportId(r){const key=M.importKey(r);if(!key||!globalThis.crypto?.subtle)return r.id;const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key));return "import-"+Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("")}
 $("saveDrafts").onclick=()=>{if(scanBatch)return;operation(async()=>{
- const selected=drafts.filter(r=>r.reviewed).map(M.row),captureCents=captureFuelDate?Math.round(M.num($("captureFuel").value,20,"Gazole")*100):null;if(!selected.length)throw Error("Coche au moins un dossier vérifié.");
- await loadJobs();const existing=[...rows,...archived],next=[],handled=new Set(),declined=new Set();let skipped=0;
- for(const r of selected){const candidates=[...existing,...next];if(candidates.some(x=>M.importMatch(r,x)==="duplicate")){skipped++;handled.add(r.id);continue}
- const possible=candidates.find(x=>M.importMatch(r,x)==="possible");
- if(possible&&!confirm("Doublon possible le "+fmt(r.date)+" : "+[r.start,r.client||r.ref||r.address].filter(Boolean).join(" · ")+" ressemble à "+[possible.start,possible.client||possible.ref||possible.address].filter(Boolean).join(" · ")+". Ajouter uniquement si c’est bien une intervention différente ?")){declined.add(r.id);continue}
- const id=possible?r.id:await stableImportId(r);next.push({...r,id});handled.add(r.id)
+ const selected=drafts.filter(r=>r.reviewed).map(d=>({r:M.row(d),base:d._base})),captureCents=captureFuelDate?Math.round(M.num($("captureFuel").value,20,"Gazole")*100):null;if(!selected.length)throw Error("Coche au moins un dossier vérifié.");
+ if(attachments.length&&!confirm(attachments.length+" capture(s) restent à rattacher. Enregistrer seulement les dossiers vérifiés ?"))return;
+ await loadJobs();const existing=[...rows,...archived],next=[],updates=[],handled=new Set(),declined=new Set();let skipped=0;
+ for(const {r,base} of selected){
+  if(base){const active=rows.find(x=>x.id===r.id);if(!active||JSON.stringify(M.row(active))!==base){declined.add(r.id);toast("Dossier modifié ou archivé depuis son rattachement. Actualise et rattache à nouveau.");continue}updates.push(r);handled.add(r.id);continue}
+  const candidates=[...existing,...next];const duplicate=candidates.find(x=>M.importMatch(r,x)==="duplicate");
+  if(duplicate){
+   const active=rows.find(x=>x.id===duplicate.id),enriched=active?M.mergeDetails(active,r):null;
+   if(enriched&&active.cents===null&&r.cents!==null&&(!active.bpu||active.bpu===r.bpu))enriched.cents=r.cents;
+   if(enriched&&JSON.stringify(M.row(enriched))!==JSON.stringify(M.row(active))&&confirm("Ce dossier existe déjà : "+(active.client||active.ref)+" · "+fmt(active.date)+". Compléter les champs manquants sans créer de doublon ?")){updates.push(M.row(enriched));handled.add(r.id);continue}
+   skipped++;handled.add(r.id);continue
+  }
+  const possible=candidates.find(x=>M.importMatch(r,x)==="possible");
+  if(possible&&!confirm("Doublon possible le "+fmt(r.date)+" : "+[r.start,r.client||r.ref||r.address].filter(Boolean).join(" · ")+" ressemble à "+[possible.start,possible.client||possible.ref||possible.address].filter(Boolean).join(" · ")+". Ajouter uniquement si c’est bien une intervention différente ?")){declined.add(r.id);continue}
+  const id=possible?r.id:await stableImportId(r);next.push({...r,id});handled.add(r.id)
  }
  const overlaps=[...new Set(next.filter(r=>rows.some(j=>j.date===r.date&&j.status!=="annulee"&&j.source==="handwritten")).map(r=>r.date))];if(overlaps.length&&!confirm("Des interventions groupées existent déjà pour "+overlaps.map(fmt).join(", ")+". Vérifie les doublons. Ajouter quand même les nouveaux dossiers ?"))return;
- if(next.length&&!confirm("Enregistrer "+next.length+" dossier(s) ?"+(skipped?" "+skipped+" doublon(s) ignoré(s).":"")))return;
- if(next.length){await C.createMany(next);await loadJobs();if(next.some(r=>![...rows,...archived].some(x=>x.id===r.id)))throw Error("Certains dossiers ne sont pas confirmés. Actualise puis réessaie.")}
+ if((next.length||updates.length)&&!confirm("Enregistrer "+next.length+" nouveau(x) dossier(s) et compléter "+updates.length+" dossier(s) existant(s) ?"+(skipped?" "+skipped+" doublon(s) ignoré(s).":"")))return;
+ if(next.length||updates.length){for(const r of updates)await C.put(r,true);await C.createMany(next);await loadJobs();if([...next,...updates].some(r=>![...rows,...archived].some(x=>x.id===r.id)))throw Error("Certains dossiers ne sont pas confirmés. Actualise puis réessaie.")}
  drafts=drafts.filter(r=>!handled.has(r.id));for(const r of drafts)if(declined.has(r.id))r.reviewed=false;
- if(!drafts.length){$("ocrText").value="";captureFuelDate=null;text("parseStatus","Tous les dossiers vérifiés ont été traités.")}
- displayDrafts();const summary=next.length+" dossier(s) traité(s), "+skipped+" doublon(s) ignoré(s)"+(declined.size?", "+declined.size+" à vérifier.":".");toast(summary);
- if(!next.length||declined.size)return;
- $("historyMonth").value="";const dates=[...new Set(next.map(r=>r.date))].sort();calendarDay=dates.at(-1);month=calendarDay.slice(0,7);$("month").value=month;render();show("calendar");
+ if(!drafts.length&&!attachments.length){$("ocrText").value="";captureFuelDate=null;text("parseStatus","Tous les dossiers vérifiés ont été traités.")}
+ displayDrafts();displayAttachments();const summary=(next.length+updates.length)+" dossier(s) traité(s), "+skipped+" doublon(s) ignoré(s)"+(declined.size?", "+declined.size+" à vérifier.":".");toast(summary);
+ if(!next.length&&!updates.length||declined.size||attachments.length)return;
+ $("historyMonth").value="";const dates=[...new Set([...next,...updates].map(r=>r.date))].sort();calendarDay=dates.at(-1);month=calendarDay.slice(0,7);$("month").value=month;render();show("calendar");
  if(captureCents!==null&&dates.length===1){$("dailyPrice").value=(captureCents/100).toFixed(2);travelDirty=true;travelPreview();text("routeStatus","Prix du gazole de la capture repris. Calcule ou saisis le trajet, puis enregistre.")}
  else text("routeStatus","Dossiers importés sur plusieurs dates. Calcule et enregistre le trajet pour chaque jour.");
  $("travelForm").scrollIntoView({block:"start"})
@@ -128,22 +189,21 @@ function clearCurrentScan(){clearTimeout(scanTimer);scanId=null;scanFile=null;sc
 function stopScan(msg){clearCurrentScan();scanBatch=null;text("scanStatus",msg);updateDraftProgress()}
 function scanLabel(){return "Capture "+(scanBatch.completed+1)+" / "+scanBatch.files.length+" : "+scanFile.name+" — "}
 function finishBatch(){
- const batch=scanBatch;stopScan(batch.success+" / "+batch.files.length+" capture(s) lue(s) · "+batch.found+" dossier(s) ajouté(s) · "+batch.skipped+" doublon(s) ignoré(s).");
+ const batch=scanBatch,attached=autoAttachDetails();stopScan(batch.success+" / "+batch.files.length+" capture(s) lue(s) · "+batch.found+" dossier(s) ajouté(s) · "+batch.skipped+" doublon(s) ignoré(s)."+(attached?" "+attached+" détail(s) rattaché(s).":"")+(attachments.length?" "+attachments.length+" capture(s) à rattacher.":""));
  const issues=[...batch.invalid,...batch.errors];$("scanDetails").hidden=!issues.length;text("scanDetails",issues.join(" • "));
- showDraftReview();if(issues.length||!drafts.length)$("manualImport").open=true;
+ showDraftReview();if(issues.length||!drafts.length&&!attachments.length)$("manualImport").open=true;
 }
 function nextScan(){
  if(!scanBatch||!user)return;if(scanBatch.completed>=scanBatch.files.length){finishBatch();return}
  scanFile=scanBatch.files[scanBatch.completed];scanId=M.newId();scanReady=false;text("scanStatus",scanLabel()+"chargement du moteur…");
- frame.src="fayan/ocr-frame.html?v=3";scanTimer=setTimeout(()=>finishScan("Lecture trop longue. Réessaie cette capture."),180000)
+ frame.src="fayan/ocr-frame.html?v=4";scanTimer=setTimeout(()=>finishScan("Lecture trop longue. Réessaie cette capture."),180000)
 }
 function finishScan(error,raw){
  if(!scanBatch||!scanId)return;const batch=scanBatch,name=scanFile.name;
  if(error)batch.errors.push(name+" : "+error);
  else{
   batch.success++;raw=String(raw).slice(0,100000);if(raw.trim())$("ocrText").value+=($("ocrText").value.trim()?M.IMPORT_SEPARATOR:"")+raw;
-  try{const parsed=withTariffs(M.parseText(raw,batch.fallback));if(!parsed.length)batch.errors.push(name+" : aucun dossier reconnu. Corrige le texte.");
-   const result=M.uniqueImports(parsed,drafts);drafts.push(...result.kept);batch.found+=result.kept.length;batch.skipped+=result.skipped
+  try{const result=importCapture(raw,name,batch.fallback);batch.found+=result.found;batch.skipped+=result.skipped
   }catch(e){batch.errors.push(name+" : "+e.message)}
  }
  batch.completed++;clearCurrentScan();displayDrafts();setTimeout(()=>{if(scanBatch===batch)nextScan()},0)

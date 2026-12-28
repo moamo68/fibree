@@ -33,3 +33,17 @@ test("même client : une visite distincte n'est pas ignorée automatiquement",()
  assert.equal(M.importKey(a),M.importKey({...a,client:"CLIENT  EXEMPLE",address:"12, rue exemple"}));
  assert.equal(M.importKey({...a,client:"",address:"",ref:"",nd:""}),null);
 });
+
+test("Praxedo : dates à deux chiffres, détails sans date et article sans client",()=>{
+ const raw="jeudi 24 décembre Restant : 0/2\nLot 1 RCC UIEST 08:15\nRendez-vous : 24/12/26 08:15 10:15\nAvant : 24/12/26 10:15\nClient Exemple\nRÉALISÉE\nLot 1 RCC UIEST\nRendez-vous : 24/12/26 10:30\nAvant : 24/12/26 11:30\nAutre Exemple\nRÉALISÉE";
+ const p=M.parseCapture(raw,"2026-12-28");assert.equal(p.kind,"planning");assert.deepEqual(p.rows.map(r=>[r.date,r.start,r.end,r.client]),[["2026-12-24","08:15","10:15","Client Exemple"],["2026-12-24","10:30","11:30","Autre Exemple"]]);
+ const d=M.parseCapture("Détails\nPROD_FTTH_PRO_PLP_SUP_EST\nRefint: IQSFTH12345678\nND: 0300000000\nBloc-note: ARRET CUIVRE 31/01/2027\nAdresse\n70, Rue de la RApublique BR ©\n67800 Ville Exemple\nClient\nClient Client Exemple >\nND 0300000000","2026-12-28");
+ assert.equal(d.kind,"details");assert.equal(d.data.client,"Client Exemple");assert.equal(d.data.address,"70, Rue de la République");assert.equal(d.data.city,"67800 Ville Exemple");assert.equal(d.data.ref,"IQSFTH12345678");assert.equal(d.data.nd,"0300000000");assert.equal(d.data.date,undefined);assert.equal(d.data.bpu,"PLP1");
+ assert.equal(M.detailMatches(p.rows[0],d.data),true);assert.equal(M.detailMatches(p.rows[1],d.data),false);
+ const enriched=M.mergeDetails(p.rows[0],d.data);assert.equal(enriched.date,"2026-12-24");assert.equal(enriched.start,"08:15");assert.equal(enriched.type,"PROD_FTTH_PRO_PLP_SUP_EST");assert.equal(M.importMatch(enriched,p.rows[0]),"duplicate");
+ const articles=M.parseCapture("Mes articles\nTotal 0,00 €\nArticles de l'intervention\nLSIM1 contrat RCC\nLSIM1\n1\nLSIMP\nLSIMP\n1\nD3 - CABLE BRANCHEMENT\n_0603309\n45\nD3 - FTTH PTO\n_0623301\n1");
+ assert.equal(articles.kind,"articles");assert.deepEqual(articles.items,[{code:"LSIM1",qty:1},{code:"LSIMP",qty:1}]);assert.deepEqual(M.articleValues(articles.items,M.bpuCents),{bpu:"LSIM1",cents:6699,label:"LSIM1 × 1 + LSIMP × 1"});
+ const unknownQty=M.parseCapture("Mes articles\nSAVA1 contrat RCC\nSAVA1").items;assert.equal(unknownQty[0].qty,null);assert.throws(()=>M.articleValues(unknownQty,M.bpuCents));
+ assert.equal(M.parseCapture("Mes articles\nCPLP1 contrat RCC\nCPLP1\n1").items[0].qty,1);
+ const withPrices=M.row({...enriched,bpu:"LSIM1",cents:6699,detail:"Articles BPU : LSIM1 × 1 + LSIMP × 1"});assert.equal(M.totals([withPrices],"2026-12").count,1);assert.equal(M.totals([withPrices],"2026-12").revenue,6699);
+});
