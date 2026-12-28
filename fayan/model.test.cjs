@@ -15,3 +15,21 @@ test("SAV générique, SAVA1, SAVA2 et SANR distincts",()=>{for(const type of ["
 test("anciens dossiers groupés conservés",()=>{const r=M.row({source:"handwritten",date:"2026-12-23",type:"Relevé · IQL",qty:3,cents:5100,bpu:"LSIM1",status:"realisee"});assert.equal(r.source,"handwritten");assert.equal(M.totals([r],"2026-12").revenue,15300);assert.equal(M.totals([r],"2026-12").count,3);assert.equal(M.parseHandwritten,undefined)});
 
 test("les 24 prix RCC sont conformes au bordereau et les nouveaux codes sont détectés",()=>{const expected={"LSIM1":5472,"LSIM2":4925,"LSIMP":1227,"LSOU1":10725,"LSOU2":9631,"LSOUP":2620,"LSA1":14227,"LSA2":12804,"LSAFP":2641,"CPLP1":3940,"CPLP2":3546,"PLPF1":4241,"PLPF2":3817,"RPLP1":2845,"JRPM1":1751,"SAVA1":3612,"SAVA2":3228,"SANR":3283,"SANR2":2955,"PSER1":4323,"PSER2":3885,"ETCFO":3694,"ISES1":3612,"ZERO":0};for(const [code,cents] of Object.entries(expected))assert.equal(M.bpuCents(code),cents,code);for(const code of ["LSIMP","LSOUP","LSAFP","JRPM1","SANR2"])assert.equal(M.suggestBpu({ref:code+"FTH"}),code);assert.equal(M.suggestBpu({type:"SANR2 SAV"}),"SANR2");assert.equal(M.bpuCents("PLP_PSER"),8564);assert.equal(M.bpuCents("F03_LSJT",{F03_LSJT:400}),400);for(const code of ["PLPM1","PLPM2","PLPE1","PLPS","ETUTC","ISES2","SVSS1","RCRR"]){assert.equal(M.bpuCents(code),null);assert.equal(M.row({date:"2026-12-01",type:"Ancien dossier",bpu:code,cents:1000}).cents,1000)}assert.equal(M.suggestBpu({type:"IQL"}),"LSIM1");assert.equal(M.suggestBpu({type:"IQF"}),"LSIM1")});
+
+test("import multi-captures : séparation OCR, variantes et doublons",()=>{
+ const a="Lot 1 RCC UIEST\n28/12/2026 08:00\n28/12/2026 10:00\nClient Exemple\n12, Rue École\nStrasbourg\nABC PT 12345\nPMSFTH";
+ const b=a.replace("Rue École","RUE ECOLE").replace("Client Exemple","CLIENT  EXEMPLE");
+ const c=a.replaceAll("08:00","10:00").replaceAll("10:00","12:00").replace("ABC PT 12345","DEF PT 99999");
+ const parsed=M.parseImportText(a+M.IMPORT_SEPARATOR+b+M.IMPORT_SEPARATOR+c,"2026-12-28");
+ assert.equal(parsed.length,3);assert.equal(M.importMatch(parsed[0],parsed[1]),"duplicate");assert.equal(M.importMatch(parsed[0],parsed[2]),"");
+ assert.deepEqual(M.uniqueImports(parsed).kept.map(x=>x.ref),[parsed[0].ref,parsed[2].ref]);assert.equal(M.uniqueImports(parsed,[parsed[0]]).skipped,2);
+});
+test("même client : une visite distincte n'est pas ignorée automatiquement",()=>{
+ const a=M.row({date:"2026-12-28",start:"08:00",type:"Lot 1 RCC UIEST",client:"Client Exemple",address:"12 Rue Exemple",city:"Strasbourg",ref:"PT 12345",bpu:"PMS"});
+ assert.equal(M.importMatch(a,{...a,start:"11:00"}),"possible");
+ assert.equal(M.importMatch(a,{...a,date:"2026-12-29"}),"");
+ assert.equal(M.importMatch(a,{...a,ref:"PT 98765",bpu:"LSIM1"}),"possible");
+ assert.equal(M.importMatch(a,{...a,source:"handwritten"}),"");
+ assert.equal(M.importKey(a),M.importKey({...a,client:"CLIENT  EXEMPLE",address:"12, rue exemple"}));
+ assert.equal(M.importKey({...a,client:"",address:"",ref:"",nd:""}),null);
+});

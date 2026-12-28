@@ -80,5 +80,27 @@ function totals(rows,month,daily=[]){const items=rows.filter(r=>r.date.startsWit
 function frenchDate(s){const m=s.match(/(\d{2})[\/.\-](\d{2})[\/.\-](\d{4})/);if(!m)return "";try{return iso(m[3]+"-"+m[2]+"-"+m[1])}catch{return ""}}
 function parseText(raw,fallback){if(typeof raw!=="string"||raw.length>100000)throw Error("Texte trop long");const norm=raw.replace(/\r/g,"").replace(/\u00a0/g," ");const pattern=/\bLot\s*[1Il]\s*R[Cc][Cce]\s*UIEST\b/gi;const matches=[...norm.matchAll(pattern)];const chunks=matches.length?matches.map((m,i)=>({label:m[0],text:norm.slice(m.index+m[0].length,i+1<matches.length?matches[i+1].index:norm.length)})):[];return chunks.map(({label,text})=>{const dates=[...text.matchAll(/(\d{2}[\/.\-]\d{2}[\/.\-]\d{4})\s+(\d{1,2})\s*[:hH]\s*(\d{2})/g)];const dt=dates[0]?frenchDate(dates[0][1]):fallback,ed=dates[1]?frenchDate(dates[1][1]):dt;const format=m=>m?m[2].padStart(2,"0")+":"+m[3]:"";let body=dates.length?text.slice(dates[dates.length>1?1:0].index+dates[dates.length>1?1:0][0].length):text;let arr=body.split("\n").map(v=>v.trim().replace(/^[\W_]+(?=[\p{L}\d])/u,"")).filter(v=>v&&!/^\d{1,2}\s*:\s*\d{2}$/.test(v)&&!/^[-–›<>]+$/.test(v));const addressIndex=arr.findIndex(v=>/^\d{1,4}\s*[, ]/.test(v)&&/\p{L}/u.test(v));const refIndex=arr.findIndex(v=>/\bPT\s*\d/i.test(v));const city=addressIndex>=0?(arr[addressIndex+1]??""):"";const addr=addressIndex>=0?arr[addressIndex]:"";const client=addressIndex>0?arr.slice(0,addressIndex).join(" "):arr[0]??"";const ref=refIndex>=0?arr.slice(refIndex,refIndex+2).join(" "):"";const nd=body.match(/\bND\s*[:=-]?\s*(0[1-9](?:[ .-]?\d{2}){4})\b/i)?.[1]??"";return{id:newId(),date:dt||fallback||"",endDate:ed||dt||fallback||"",start:format(dates[0]),end:format(dates[1]),type:label,client:client.slice(0,150),address:addr.slice(0,250),city:city.slice(0,100),ref:ref.slice(0,250),nd,status:"realisee",qty:1,cents:null,km:0,tolls:0,cons:null,fuelPrice:null,detail:""}})}
 function fingerprint(r){if(r.source==="handwritten")return [r.date,"handwritten",r.type].map(v=>String(v).toLowerCase().trim()).join("|");return [r.date,r.start,r.type,r.client,r.address,r.ref].map(s=>String(s??"").trim().toLowerCase()).join("|")}
-const api={BPU,canonicalBpu,bpuCents,suggestBpu,statuses,iso,num,row,billable,totals,travel,rate,rateOrder,ratesAt,travelFuel,travelLiters,routeJobs,routeSignature,potential,DEPARTURE,CONSUMPTION,FUEL_CENTS,parseText,fingerprint,newId};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.Fayan=api;
+
+// Les captures peuvent se chevaucher ; ne pas assimiler deux RDV distincts chez le même client.
+const IMPORT_SEPARATOR="\n\n--- CAPTURE ---\n\n";
+function parseImportText(raw,fallback){return String(raw).split(/\n\s*--- CAPTURE ---\s*\n/).flatMap(part=>parseText(part,fallback))}
+function normalized(v){return String(v??"").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().replace(/\s+/g," ")}
+const compact=v=>normalized(v).replace(/ /g,"");
+function importRef(r){const ref=compact(r.ref);return /\d{3,}/.test(ref)?ref:""}
+function importPT(r){return normalized(r.ref).match(/\bpt\s*(\d{3,})\b/)?.[1]??""}
+function identity(r){return {ref:importRef(r),pt:importPT(r),nd:String(r.nd??"").replace(/\D/g,""),client:normalized(r.client),address:normalized(r.address),city:normalized(r.city),type:normalized(r.type),bpu:canonicalBpu(r.bpu??"")}}
+function same(a,b){return !!a&&a===b}
+function importMatch(a,b){
+ if(a.source==="handwritten"||b.source==="handwritten"||!a.date||a.date!==b.date)return "";
+ const x=identity(a),y=identity(b),sameSlot=same(a.start,b.start),differentSlot=!!a.start&&!!b.start&&a.start!==b.start;
+ const sameRef=same(x.ref,y.ref),samePT=same(x.pt,y.pt),sameND=same(x.nd,y.nd),sameClient=same(x.client,y.client),sameAddress=same(x.address,y.address)&&(!x.city||!y.city||x.city===y.city);
+ const conflicts=(x.pt&&y.pt&&x.pt!==y.pt)||(x.nd&&y.nd&&x.nd!==y.nd)||(x.bpu&&y.bpu&&x.bpu!==y.bpu)||(x.type&&y.type&&x.type!==y.type);
+ if(!differentSlot&&!conflicts&&sameSlot&&(sameRef||(samePT&&(sameClient||sameAddress||sameND))||((sameClient||sameND)&&sameAddress&&(!x.ref||!y.ref||sameRef||samePT))))return "duplicate";
+ if(!a.start&&!b.start&&!conflicts&&sameRef&&sameClient&&sameAddress)return "possible";
+ if(sameRef||samePT||sameND||(!differentSlot&&sameAddress&&(sameClient||sameSlot)))return "possible";
+ return "";
+}
+function importKey(r){const i=identity(r);if(!r.start||!(i.ref||i.nd||(i.client&&i.address)))return null;return JSON.stringify([r.date,r.start,i.type,i.ref,i.nd,i.client,i.address,i.city,i.bpu])}
+function uniqueImports(incoming,existing=[]){const kept=[];let skipped=0;for(const r of incoming){if([...existing,...kept].some(x=>importMatch(r,x)==="duplicate"))skipped++;else kept.push(r)}return {kept,skipped}}
+const api={BPU,canonicalBpu,bpuCents,suggestBpu,statuses,iso,num,row,billable,totals,travel,rate,rateOrder,ratesAt,travelFuel,travelLiters,routeJobs,routeSignature,potential,DEPARTURE,CONSUMPTION,FUEL_CENTS,parseText,parseImportText,IMPORT_SEPARATOR,importMatch,importKey,uniqueImports,fingerprint,newId};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.Fayan=api;
 })(typeof globalThis!=="undefined"?globalThis:this);

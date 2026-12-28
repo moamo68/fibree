@@ -28,3 +28,8 @@ L’import reste accessible par un seul bouton. Après analyse, le champ de text
 
 ## Version 2.14
 Actualisation des 24 codes du bordereau RCC Strasbourg. Ajout de LSIMP, LSOUP, LSAFP, JRPM1 et SANR2. PMS/SAV/SAVA restent associés à SAVA1, IQL/IQF à LSIM1 et PLP à PLPF1. Les anciens dossiers et les réglages personnalisés (notamment F03/LSJT) restent inchangés. Les anciens codes non listés n'ont plus de prix automatique en l'absence de réglage personnalisé. ZERO vaut 0 €.
+
+
+## Version 2.15 — Import de plusieurs captures
+Sélection multiple de JPG/PNG/WEBP (10 Mo maximum par image), OCR séquentiel sur l'appareil, progression et erreurs par fichier. Les dossiers non enregistrés restent disponibles entre les sélections. Les captures non reconnues peuvent être corrigées dans le texte OCR. Les doublons fiables dans le lot ou dans l'historique actif/supprimé sont ignorés (date, créneau et identité du dossier) ; les correspondances ambiguës exigent une confirmation avant import. Un identifiant déterministe pour les imports suffisamment identifiés protège également contre une seconde insertion identique. Pour plusieurs dates, le prix du carburant n'est pas répliqué sur les autres journées.
+Tests supplémentaires : `node fayan/import.test.cjs` (Playwright, OCR et stockage simulés, données fictives).

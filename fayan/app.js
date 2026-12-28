@@ -4,13 +4,13 @@ const money=c=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).
 const fmt=s=>new Date(s+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short",year:"numeric"});
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 const C=window.FayanCloud;
-let rows=[],archived=[],daily=[],rates=[],bpuOverrides={},travelDirty=false,rateDirty=false,calendarDay=today(),routeMethod="manual",routeSignature="",month=today().slice(0,7),jobId=null,timer,drafts=[],scanId=null,scanFile=null,scanTimer,user=null,busy=false,epoch=0;
+let rows=[],archived=[],daily=[],rates=[],bpuOverrides={},travelDirty=false,rateDirty=false,calendarDay=today(),routeMethod="manual",routeSignature="",month=today().slice(0,7),jobId=null,timer,drafts=[],scanId=null,scanFile=null,scanTimer,scanBatch=null,scanReady=false,captureFuelDate=null,user=null,busy=false,epoch=0;
 const text=(id,val)=>$(id).textContent=val;
 function toast(message){if($("jobDialog").open){text("jobError",message);$("jobError").hidden=false;return}text("toast",message);$("toast").hidden=false;clearTimeout(timer);timer=setTimeout(()=>$("toast").hidden=true,3600)}
 function setBusy(value){busy=value;for(const id of ["loginButton","newJob","saveDrafts","deleteJob","refresh","logout","calculateRoute","saveTravel","calendarMonth","departure","dailyKm","dailyCons","dailyPrice","captureFuel","saveRate","rateDate","rateCons","rateFuel"])$(id).disabled=value;const submit=$("jobForm").querySelector('[type=submit]');submit.disabled=value;document.querySelectorAll("#calendarGrid button").forEach(b=>b.disabled=value);updateDraftProgress()}
 async function loadJobs(){const version=epoch,[stored,storedTravel,storedRates,storedBpu]=await Promise.all([C.list(),C.listTravel(),C.listRates(),C.listBpu()]);const active=[],removed=[];for(const record of stored){const row=M.row(record.payload);if(row.id!==record.job_id)throw Error("Identifiant de dossier incohérent.");if(record.archived_at)removed.push(row);else active.push(row)}if(version!==epoch||!user)throw Error("Session fermée.");rows=active;archived=removed;daily=storedTravel.map(M.travel);rates=storedRates.map(r=>({...M.rate(r),id:r.id,created_at:r.created_at}));bpuOverrides=Object.fromEntries(storedBpu.filter(r=>Object.hasOwn(M.BPU,r.code)&&M.canonicalBpu(r.code)===r.code).map(r=>[r.code,r.cents]));renderBpu();text("syncStatus","Synchronisé à "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}));render()}
 async function operation(task){if(busy||!user)return false;setBusy(true);try{await task();return true}catch(e){toast(e.message||"Opération impossible. Vérifie ta connexion.");return false}finally{setBusy(false)}}
-function lock(message="Saisis ton mot de passe."){epoch++;user=null;rows=[];archived=[];daily=[];rates=[];bpuOverrides={};drafts=[];if(scanId)stopScan("");if($("jobDialog").open)$("jobDialog").close();$("ocrText").value="";displayDrafts();$("jobForm").reset();$("password").value="";$("toast").hidden=true;document.querySelector("nav").classList.add("hidden");$("refresh").classList.add("hidden");document.querySelectorAll(".page").forEach(s=>s.classList.toggle("hidden",s.id!=="login"));text("loginStatus",message);setBusy(false)}
+function lock(message="Saisis ton mot de passe."){epoch++;user=null;rows=[];archived=[];daily=[];rates=[];bpuOverrides={};drafts=[];captureFuelDate=null;if(scanBatch||scanId)stopScan("");text("scanDetails","");$("scanDetails").hidden=true;if($("jobDialog").open)$("jobDialog").close();$("ocrText").value="";displayDrafts();$("jobForm").reset();$("password").value="";$("toast").hidden=true;document.querySelector("nav").classList.add("hidden");$("refresh").classList.add("hidden");document.querySelectorAll(".page").forEach(s=>s.classList.toggle("hidden",s.id!=="login"));text("loginStatus",message);setBusy(false)}
 async function unlock(authUser){user=authUser;epoch++;await loadJobs();if(!rows.some(r=>r.date===calendarDay)){calendarDay=defaultDay(month);renderCalendar()}document.querySelector("nav").classList.remove("hidden");$("refresh").classList.remove("hidden");show("dashboard")}
 $("loginForm").onsubmit=async e=>{e.preventDefault();if(busy)return;setBusy(true);text("loginStatus","Connexion…");try{const authUser=await C.login($("password").value);$("password").value="";await unlock(authUser)}catch(e){lock("Connexion impossible : "+e.message)}finally{setBusy(false)}};
 $("refresh").onclick=()=>{if((travelDirty||rateDirty)&&!confirm("Des frais ou réglages ne sont pas enregistrés. Actualiser quand même ?"))return;operation(async()=>{await loadJobs();toast("Données actualisées depuis Supabase")})};
@@ -64,7 +64,11 @@ const optional=(id,max,label)=>$(id).value===""?null:M.num($(id).value,max,label
 $("jobForm").onsubmit=e=>{e.preventDefault();operation(async()=>{const obj={id:jobId??M.newId(),source:rows.find(r=>r.id===jobId)?.source};for(const id of fieldIds)obj[id]=$(id).value;const price=optional("price",1000000,"Tarif");Object.assign(obj,{cents:price===null?null:Math.round(price*100),km:Number($("jobKm").value||0),tolls:Math.round(Number($("jobTolls").value||0)*100),cons:optional("jobCons",100,"Consommation"),fuelPrice:optional("jobFuel",20,"Gazole")});const r=M.row(obj);await C.put(r,Boolean(jobId));month=r.date.slice(0,7);calendarDay=r.date;$("month").value=month;await loadJobs();$("jobDialog").close();toast("Intervention enregistrée dans Supabase")})};
 $("deleteJob").onclick=()=>{if(jobId&&confirm("Supprimer cette intervention ? Tu pourras la récupérer dans Historique."))operation(async()=>{await C.archive(jobId,false);await loadJobs();$("jobDialog").close();toast("Intervention supprimée, récupérable dans Historique")})};
 $("fallbackDate").value=today();
-function updateDraftProgress(){const count=drafts.filter(r=>r.reviewed).length;const button=$("saveDrafts");button.disabled=busy||count===0;button.textContent=count===0?"Vérifie les dossiers avant d’enregistrer":"Enregistrer "+count+" dossier"+(count===1?" vérifié":"s vérifiés");if(drafts.length)text("parseStatus",count+" / "+drafts.length+" dossier"+(drafts.length===1?" vérifié":"s vérifiés")+".")}
+function updateDraftProgress(){const count=drafts.filter(r=>r.reviewed).length,reading=Boolean(scanBatch),dates=[...new Set(drafts.map(r=>r.date).filter(Boolean))];const button=$("saveDrafts");button.disabled=busy||reading||count===0;button.textContent=count===0?"Vérifie les dossiers avant d’enregistrer":"Enregistrer "+count+" dossier"+(count===1?" vérifié":"s vérifiés");for(const id of ["imageInput","analyse","ocrText","fallbackDate"])$(id).disabled=busy||reading;
+ const date=dates.length===1?dates[0]:null;if(date&&date!==captureFuelDate){const existing=daily.find(r=>r.work_date===date);$("captureFuel").value=((existing?.fuel_price_cents??M.ratesAt(rates,date).fuel_price_cents)/100).toFixed(2)}captureFuelDate=date;
+ $("captureFuel").disabled=busy||reading||dates.length!==1;$("captureFuel").parentElement.hidden=dates.length!==1;text("captureTravelHelp",dates.length>1?"Plusieurs jours : le prix de chaque date reste celui de ses réglages ou frais déjà enregistrés. Calcule les trajets jour par jour.":"Tu pourras calculer et enregistrer le trajet juste après les dossiers.");
+ if(drafts.length)text("parseStatus",count+" / "+drafts.length+" dossier"+(drafts.length===1?" vérifié":"s vérifiés")+".")
+}
 function displayDrafts(){
  updateDraftProgress();
  const p=$("drafts");p.replaceChildren();$("saveDrafts").classList.toggle("hidden",!drafts.length);$("captureTravel").classList.toggle("hidden",!drafts.length);const openIndex=drafts.findIndex(r=>!r.reviewed);
@@ -90,10 +94,69 @@ function displayDrafts(){
   p.append(box)
  })
 }
-$("analyse").onclick=()=>{try{drafts=M.parseText($("ocrText").value,$("fallbackDate").value).map(r=>{const bpu=M.suggestBpu(r);return {...r,bpu,cents:bpu?tariff(bpu):null}});const captureDate=drafts[0]?.date,existing=daily.find(r=>r.work_date===captureDate);$("captureFuel").value=((existing?.fuel_price_cents??M.ratesAt(rates,captureDate||today()).fuel_price_cents)/100).toFixed(2);text("parseStatus",drafts.length?drafts.length+" dossier(s) détecté(s). Vérifie les champs et coche chaque dossier.":"Aucun libellé Lot 1 RCC UIEST reconnu. Corrige le texte OCR ou saisis le dossier manuellement.");displayDrafts();if(drafts.length){$("manualImport").open=false;const first=$("drafts").querySelector("details[open]");first?.querySelector("summary").focus({preventScroll:true});first?.scrollIntoView({block:"start"})}}catch(e){text("parseStatus",e.message)}};
-$("saveDrafts").onclick=()=>operation(async()=>{const selected=drafts.filter(r=>r.reviewed).map(M.row),captureCents=Math.round(M.num($("captureFuel").value,20,"Gazole")*100);if(!selected.length)throw Error("Coche au moins un dossier vérifié.");await loadJobs();const seen=new Set([...rows,...archived].map(M.fingerprint)),next=[];let skipped=0;for(const r of selected){const k=M.fingerprint(r);if(seen.has(k)){skipped++;continue}seen.add(k);next.push(r)}const overlaps=[...new Set(next.filter(r=>rows.some(j=>j.date===r.date&&j.status!=="annulee"&&j.source==="handwritten")).map(r=>r.date))];if(overlaps.length&&!confirm("Des interventions groupées existent déjà pour "+overlaps.map(fmt).join(", ")+". Vérifie les doublons. Ajouter quand même les nouveaux dossiers ?"))return;if(!confirm("Enregistrer "+next.length+" dossier(s) ?"+(skipped?" "+skipped+" doublon(s) ignoré(s).":"")))return;await C.createMany(next);await loadJobs();drafts=drafts.filter(r=>!r.reviewed);if(!drafts.length)text("parseStatus","Tous les dossiers vérifiés ont été traités.");displayDrafts();$("historyMonth").value="";const dates=[...new Set(selected.map(r=>r.date))].sort();calendarDay=dates.at(-1);month=calendarDay.slice(0,7);$("month").value=month;render();show("calendar");$("dailyPrice").value=(captureCents/100).toFixed(2);travelDirty=true;travelPreview();$("travelForm").scrollIntoView({block:"start"});text("routeStatus","Prix du gazole de la capture repris. Calcule ou saisis le trajet, puis enregistre.");toast(next.length+" dossier(s) enregistré(s).")});
+function withTariffs(items){return items.map(r=>{const bpu=M.suggestBpu(r);return {...r,bpu,cents:bpu?tariff(bpu):null}})}
+function showDraftReview(){displayDrafts();if(drafts.length){$("manualImport").open=false;const first=$("drafts").querySelector("details[open]");first?.querySelector("summary").focus({preventScroll:true});first?.scrollIntoView({block:"start"})}}
+$("analyse").onclick=()=>{if(busy||scanBatch||!user)return;try{
+ const parsed=withTariffs(M.parseImportText($("ocrText").value,$("fallbackDate").value));if(!parsed.length){text("parseStatus","Aucun libellé Lot 1 RCC UIEST reconnu. Corrige le texte OCR ou saisis le dossier manuellement.");return}
+ if(drafts.length&&!confirm("Ré-analyser le texte ? Les corrections manuelles des dossiers non enregistrés seront remplacées."))return;
+ const result=M.uniqueImports(parsed);drafts=result.kept;captureFuelDate=null;showDraftReview();if(result.skipped)toast(result.skipped+" doublon(s) dans les captures ignoré(s).")
+ }catch(e){text("parseStatus",e.message)}};
+async function stableImportId(r){const key=M.importKey(r);if(!key||!globalThis.crypto?.subtle)return r.id;const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key));return "import-"+Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("")}
+$("saveDrafts").onclick=()=>{if(scanBatch)return;operation(async()=>{
+ const selected=drafts.filter(r=>r.reviewed).map(M.row),captureCents=captureFuelDate?Math.round(M.num($("captureFuel").value,20,"Gazole")*100):null;if(!selected.length)throw Error("Coche au moins un dossier vérifié.");
+ await loadJobs();const existing=[...rows,...archived],next=[],handled=new Set(),declined=new Set();let skipped=0;
+ for(const r of selected){const candidates=[...existing,...next];if(candidates.some(x=>M.importMatch(r,x)==="duplicate")){skipped++;handled.add(r.id);continue}
+ const possible=candidates.find(x=>M.importMatch(r,x)==="possible");
+ if(possible&&!confirm("Doublon possible le "+fmt(r.date)+" : "+[r.start,r.client||r.ref||r.address].filter(Boolean).join(" · ")+" ressemble à "+[possible.start,possible.client||possible.ref||possible.address].filter(Boolean).join(" · ")+". Ajouter uniquement si c’est bien une intervention différente ?")){declined.add(r.id);continue}
+ const id=possible?r.id:await stableImportId(r);next.push({...r,id});handled.add(r.id)
+ }
+ const overlaps=[...new Set(next.filter(r=>rows.some(j=>j.date===r.date&&j.status!=="annulee"&&j.source==="handwritten")).map(r=>r.date))];if(overlaps.length&&!confirm("Des interventions groupées existent déjà pour "+overlaps.map(fmt).join(", ")+". Vérifie les doublons. Ajouter quand même les nouveaux dossiers ?"))return;
+ if(next.length&&!confirm("Enregistrer "+next.length+" dossier(s) ?"+(skipped?" "+skipped+" doublon(s) ignoré(s).":"")))return;
+ if(next.length){await C.createMany(next);await loadJobs();if(next.some(r=>![...rows,...archived].some(x=>x.id===r.id)))throw Error("Certains dossiers ne sont pas confirmés. Actualise puis réessaie.")}
+ drafts=drafts.filter(r=>!handled.has(r.id));for(const r of drafts)if(declined.has(r.id))r.reviewed=false;
+ if(!drafts.length){$("ocrText").value="";captureFuelDate=null;text("parseStatus","Tous les dossiers vérifiés ont été traités.")}
+ displayDrafts();const summary=next.length+" dossier(s) traité(s), "+skipped+" doublon(s) ignoré(s)"+(declined.size?", "+declined.size+" à vérifier.":".");toast(summary);
+ if(!next.length||declined.size)return;
+ $("historyMonth").value="";const dates=[...new Set(next.map(r=>r.date))].sort();calendarDay=dates.at(-1);month=calendarDay.slice(0,7);$("month").value=month;render();show("calendar");
+ if(captureCents!==null&&dates.length===1){$("dailyPrice").value=(captureCents/100).toFixed(2);travelDirty=true;travelPreview();text("routeStatus","Prix du gazole de la capture repris. Calcule ou saisis le trajet, puis enregistre.")}
+ else text("routeStatus","Dossiers importés sur plusieurs dates. Calcule et enregistre le trajet pour chaque jour.");
+ $("travelForm").scrollIntoView({block:"start"})
+})};
 
-const frame=$("ocrFrame");function stopScan(msg){clearTimeout(scanTimer);scanId=null;scanFile=null;frame.removeAttribute("src");text("scanStatus",msg);if(msg.startsWith("Reconnaissance indisponible")||msg.startsWith("Lecture trop longue"))$("manualImport").open=true}
-window.addEventListener("message",e=>{if(e.source!==frame.contentWindow||!scanId)return;const d=e.data;if(d?.kind==="ready"){frame.contentWindow.postMessage({kind:"scan",id:scanId,file:scanFile},"*");return}if(d?.id!==scanId)return;if(d.kind==="progress")text("scanStatus",String(d.value).slice(0,160));else if(d.kind==="result"){$("ocrText").value=String(d.value).slice(0,100000);stopScan("Texte reconnu. Vérifie les dossiers ci-dessous.");$("analyse").click();if(!drafts.length)$("manualImport").open=true}else if(d.kind==="error")stopScan("Reconnaissance indisponible : "+String(d.value).slice(0,140)+". Copie le texte depuis ta galerie Samsung.")});
-$("imageInput").onchange=e=>{const f=e.target.files[0];e.target.value="";if(!f)return;if(!["image/png","image/jpeg","image/webp"].includes(f.type)||f.size>10000000){toast("Choisis un JPG, PNG ou WEBP de moins de 10 Mo.");return}if(scanId){toast("Lecture déjà en cours.");return}if(drafts.length&&!confirm("Remplacer les dossiers non enregistrés par la nouvelle capture ?"))return;if(!confirm("Lancer la lecture sur cet appareil ? Le moteur de reconnaissance téléchargera les fichiers nécessaires depuis Internet."))return;drafts=[];displayDrafts();text("parseStatus","");$("ocrText").value="";scanId=M.newId();scanFile=f;text("scanStatus","Chargement du moteur de reconnaissance…");frame.src="fayan/ocr-frame.html?v=3";scanTimer=setTimeout(()=>stopScan("Lecture trop longue. Tu peux copier-coller le texte de la capture."),180000)};
+const frame=$("ocrFrame");
+function clearCurrentScan(){clearTimeout(scanTimer);scanId=null;scanFile=null;scanReady=false;frame.removeAttribute("src")}
+function stopScan(msg){clearCurrentScan();scanBatch=null;text("scanStatus",msg);updateDraftProgress()}
+function scanLabel(){return "Capture "+(scanBatch.completed+1)+" / "+scanBatch.files.length+" : "+scanFile.name+" — "}
+function finishBatch(){
+ const batch=scanBatch;stopScan(batch.success+" / "+batch.files.length+" capture(s) lue(s) · "+batch.found+" dossier(s) ajouté(s) · "+batch.skipped+" doublon(s) ignoré(s).");
+ const issues=[...batch.invalid,...batch.errors];$("scanDetails").hidden=!issues.length;text("scanDetails",issues.join(" • "));
+ showDraftReview();if(issues.length||!drafts.length)$("manualImport").open=true;
+}
+function nextScan(){
+ if(!scanBatch||!user)return;if(scanBatch.completed>=scanBatch.files.length){finishBatch();return}
+ scanFile=scanBatch.files[scanBatch.completed];scanId=M.newId();scanReady=false;text("scanStatus",scanLabel()+"chargement du moteur…");
+ frame.src="fayan/ocr-frame.html?v=3";scanTimer=setTimeout(()=>finishScan("Lecture trop longue. Réessaie cette capture."),180000)
+}
+function finishScan(error,raw){
+ if(!scanBatch||!scanId)return;const batch=scanBatch,name=scanFile.name;
+ if(error)batch.errors.push(name+" : "+error);
+ else{
+  batch.success++;raw=String(raw).slice(0,100000);if(raw.trim())$("ocrText").value+=($("ocrText").value.trim()?M.IMPORT_SEPARATOR:"")+raw;
+  try{const parsed=withTariffs(M.parseText(raw,batch.fallback));if(!parsed.length)batch.errors.push(name+" : aucun dossier reconnu. Corrige le texte.");
+   const result=M.uniqueImports(parsed,drafts);drafts.push(...result.kept);batch.found+=result.kept.length;batch.skipped+=result.skipped
+  }catch(e){batch.errors.push(name+" : "+e.message)}
+ }
+ batch.completed++;clearCurrentScan();displayDrafts();setTimeout(()=>{if(scanBatch===batch)nextScan()},0)
+}
+window.addEventListener("message",e=>{if(e.source!==frame.contentWindow||!scanId||!scanBatch)return;const d=e.data;
+ if(d?.kind==="ready"){if(!scanReady){scanReady=true;frame.contentWindow.postMessage({kind:"scan",id:scanId,file:scanFile},"*")}return}
+ if(d?.id!==scanId)return;if(d.kind==="progress")text("scanStatus",scanLabel()+String(d.value).slice(0,160));else if(d.kind==="result")finishScan(null,d.value);else if(d.kind==="error")finishScan("Reconnaissance indisponible : "+String(d.value).slice(0,140))
+});
+$("imageInput").onchange=e=>{
+ const files=Array.from(e.target.files??[]);e.target.value="";if(!files.length||!user)return;if(scanBatch||busy){toast("Lecture déjà en cours.");return}
+ const valid=files.filter(f=>(["image/png","image/jpeg","image/webp"].includes(f.type)||(!f.type&&/\.(?:jpe?g|png|webp)$/i.test(f.name)))&&f.size<=10000000),invalid=files.filter(f=>!valid.includes(f)).map(f=>f.name+" : format non accepté ou plus de 10 Mo.");
+ if(!valid.length){text("scanStatus","Aucune image compatible.");$("scanDetails").hidden=false;text("scanDetails",invalid.join(" • "));return}
+ if(!confirm("Lire "+valid.length+" capture(s) sur cet appareil ? Le moteur de reconnaissance téléchargera les fichiers nécessaires depuis Internet."))return;
+ scanBatch={files:valid,invalid,errors:[],completed:0,success:0,found:0,skipped:0,fallback:$("fallbackDate").value};$("scanDetails").hidden=true;text("scanDetails","");updateDraftProgress();nextScan()
+};
 (async()=>{setBusy(true);try{C.onLogout(()=>lock());const current=await C.session();if(current)await unlock(current);else lock()}catch(e){lock("Connexion impossible : "+e.message)}finally{setBusy(false)}})();
