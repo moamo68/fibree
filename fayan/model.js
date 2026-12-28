@@ -78,9 +78,12 @@ function routeSignature(rows,date,departure){const s=JSON.stringify([departure,.
 function potential(rows,date){return rows.filter(r=>r.date.startsWith(date)&&r.status==="pending"&&r.cents!==null).reduce((a,r)=>a+r.cents*r.qty,0)}
 function totals(rows,month,daily=[]){const items=rows.filter(r=>r.date.startsWith(month));const days=new Map(daily.filter(r=>r.work_date.startsWith(month)).map(r=>[r.work_date,r]));let revenue=0,count=0,pending=0,km=0,fuel=0,tolls=0;for(const r of items){if(billable(r)){revenue+=r.cents*r.qty;count+=r.qty}if(r.status!=="annulee"&&!billable(r))pending++;if(r.status!=="annulee"){if(!days.has(r.date)){km+=r.km;fuel+=costs(r)}tolls+=r.tolls}}for(const r of days.values()){km+=r.distance_m/1000;fuel+=travelFuel(r)}return{revenue,count,pending,km,fuel,tolls,net:revenue-fuel-tolls}}
 function frenchDate(s){const m=s.match(/(\d{2})\s*[\/.\-]\s*(\d{2})\s*[\/.\-]\s*(\d{4}|\d{2})\b/);if(!m)return "";try{return iso((m[3].length===2?"20"+m[3]:m[3])+"-"+m[2]+"-"+m[1])}catch{return ""}}
+// Les libellés Praxedo peuvent contenir des accents UTF-8 lus en Windows-1252.
+const mojibakePairs=Array.from("ÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸàâäçéèêëîïôöùûüÿŒœ",c=>[new TextDecoder("windows-1252").decode(new TextEncoder().encode(c)),c]);
+function repairPraxedoText(v){let text=String(v??"");for(const [broken,correct] of mojibakePairs)if(broken!==correct)text=text.split(broken).join(correct);return text.replace(/\bRÃpublique\b/gi,"République")}
 function cleanLine(v){return v.trim().replace(/^[\W_]+(?=[\p{L}\d])/u,"").replace(/\s*[>›»]+\s*$/u,"").trim()}
 function blankJob(fields={}){return {id:newId(),date:"",endDate:"",start:"",end:"",type:"Lot 1 RCC UIEST",client:"",address:"",city:"",ref:"",nd:"",status:"realisee",qty:1,cents:null,km:0,tolls:0,cons:null,fuelPrice:null,detail:"",...fields}}
-function parseText(raw,fallback){if(typeof raw!=="string"||raw.length>100000)throw Error("Texte trop long");const norm=raw.replace(/\r/g,"").replace(/\u00a0/g," ");const pattern=/\bLot\s*[1Il]\s*R[Cc][Cce]\s*UIEST\b/gi,matches=[...norm.matchAll(pattern)];return matches.map((m,i)=>{
+function parseText(raw,fallback){if(typeof raw!=="string"||raw.length>100000)throw Error("Texte trop long");const norm=repairPraxedoText(raw).replace(/\r/g,"").replace(/\u00a0/g," ");const pattern=/\bLot\s*[1Il]\s*R[Cc][Cce]\s*UIEST\b/gi,matches=[...norm.matchAll(pattern)];return matches.map((m,i)=>{
  const text=norm.slice(m.index+m[0].length,i+1<matches.length?matches[i+1].index:norm.length),dates=[...text.matchAll(/(\d{2}\s*[\/.\-]\s*\d{2}\s*[\/.\-]\s*(?:\d{4}|\d{2}))\s+(\d{1,2})\s*[:hH]\s*(\d{2})/g)];
  const dt=dates[0]?frenchDate(dates[0][1]):fallback,ed=dates[1]?frenchDate(dates[1][1]):dt,format=x=>x?x[2].padStart(2,"0")+":"+x[3]:"";
  const last=dates[dates.length>1?1:0],body=last?text.slice(last.index+last[0].length):text;
@@ -90,6 +93,7 @@ function parseText(raw,fallback){if(typeof raw!=="string"||raw.length>100000)thr
  const nd=body.match(/\bND\s*[:=-]?\s*(0[1-9](?:[ .-]?\d{2}){4})\b/i)?.[1]??"";
  return blankJob({date:dt||"",endDate:ed||dt||"",start:format(dates[0]),end:format(dates[1]),client:client.slice(0,150),address:addr.slice(0,250),city:city.slice(0,100),ref:ref.slice(0,250),nd})})}
 function parseDetails(raw){
+ raw=repairPraxedoText(raw);
  const lines=raw.split(/\r?\n/).map(cleanLine).filter(Boolean);
  const ref=raw.match(/\bRef\s*int\s*[:=]?\s*([A-Z|][A-Z0-9|.-]{4,})/i)?.[1]?.replace(/^\|/,"I")??"";
  const nd=raw.match(/\bND\s*[:=-]?\s*(0[1-9](?:[ .-]?\d{2}){4})\b/i)?.[1]?.replace(/\D/g,"")??"";
@@ -112,7 +116,7 @@ function parseArticles(raw){
  }
  return items;
 }
-function parseCapture(raw,fallback){if(typeof raw!=="string"||raw.length>100000)throw Error("Texte trop long");const rows=parseText(raw,fallback);if(rows.length)return {kind:"planning",rows};
+function parseCapture(raw,fallback){if(typeof raw!=="string"||raw.length>100000)throw Error("Texte trop long");raw=repairPraxedoText(raw);const rows=parseText(raw,fallback);if(rows.length)return {kind:"planning",rows};
  if(/\b(?:Mes\s+articles|Articles\s+de\s+l.intervention)\b/i.test(raw)){return {kind:"articles",items:parseArticles(raw)}}
  if(/\bRef\s*int\b/i.test(raw)&&/\b(?:Adresse|Client|ND)\b/i.test(raw)||/\bD[ée]tails\b/i.test(raw)&&/\bAdresse\b/i.test(raw)){return {kind:"details",data:parseDetails(raw)}}
  return {kind:"unknown"};
@@ -129,7 +133,7 @@ function fingerprint(r){if(r.source==="handwritten")return [r.date,"handwritten"
 // Les captures peuvent se chevaucher ; ne pas assimiler deux RDV distincts chez le même client.
 const IMPORT_SEPARATOR="\n\n--- CAPTURE ---\n\n";
 function parseImportText(raw,fallback){return String(raw).split(/\n\s*--- CAPTURE ---\s*\n/).flatMap(part=>parseText(part,fallback))}
-function normalized(v){return String(v??"").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().replace(/\s+/g," ")}
+function normalized(v){return repairPraxedoText(v).normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().replace(/\s+/g," ")}
 const compact=v=>normalized(v).replace(/ /g,"");
 function importRef(r){const ref=compact(r.ref);return /\d{3,}/.test(ref)?ref:""}
 function importPT(r){return normalized(r.ref).match(/\bpt\s*(\d{3,})\b/)?.[1]??""}

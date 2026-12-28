@@ -47,3 +47,30 @@ test("Praxedo : dates à deux chiffres, détails sans date et article sans clien
  assert.equal(M.parseCapture("Mes articles\nCPLP1 contrat RCC\nCPLP1\n1").items[0].qty,1);
  const withPrices=M.row({...enriched,bpu:"LSIM1",cents:6699,detail:"Articles BPU : LSIM1 × 1 + LSIMP × 1"});assert.equal(M.totals([withPrices],"2026-12").count,1);assert.equal(M.totals([withPrices],"2026-12").revenue,6699);
 });
+
+test("anti-doublons Praxedo : accents mal encodés, sans fusionner les visites distinctes",()=>{
+ const a="Lot 1 RCC UIEST\n28/12/2026 08:00\n28/12/2026 10:00\nClient Exemple\n12, Rue École\nStrasbourg\nABC PT 12345\nPMSFTH";
+ const broken=new TextDecoder("windows-1252").decode(new TextEncoder().encode(a));
+ const [first]=M.parseText(broken,""),[plain]=M.parseText(a.replace("Rue École","RUE ECOLE"),"");
+ assert.equal(first.address,"12, Rue École");
+ assert.equal(M.importMatch(first,plain),"duplicate");
+ assert.equal(M.importMatch({...first,address:"12, Rue Ã‰cole"},plain),"duplicate");
+ const separate={...plain,start:"11:00",end:"12:00",ref:"DEF PT 99999",client:"Autre Exemple"};
+ assert.equal(M.uniqueImports([first,plain,separate]).kept.length,2);
+ assert.notEqual(M.importMatch(first,{...plain,ref:"DEF PT 99999"}),"duplicate");
+ assert.notEqual(M.importMatch(first,{...plain,address:"14 Rue ECOLE"}),"duplicate");
+});
+
+test("dix créneaux, trois détails et cinq articles inspirés des vues Praxedo anonymisées",()=>{
+ const make=(day,slots)=>slots.map(([start,end,client])=>`Lot 1 RCC UIEST\nRendez-vous : ${day} ${start}\nAvant : ${day} ${end}\n${client}\nRÉALISÉE`).join("\n");
+ const p1=make("23/12/26",[["08:15","10:15","Client A"],["09:45","10:15","Client B"],["10:45","11:45","Client C"],["11:45","12:15","Client D"],["13:00","15:00","Client E"],["13:15","13:45","Client F"]]);
+ const p2=make("24/12/26",[["08:15","10:15","Client G"],["10:15","11:15","Client H"],["10:30","11:30","Client I"],["13:00","14:00","Client J"]]);
+ const planning=[...M.parseCapture(p1).rows,...M.parseCapture(p2).rows];
+ assert.equal(planning.length,10);
+ assert.equal(M.uniqueImports([...planning,...M.parseCapture(p1.toUpperCase()).rows]).kept.length,10);
+ const details=[["Client E","IQLFTH12345678","PROD_FTTH_IMM_EST_PCF"],["Client F","PMSFTH12345678","SAV FTTH RETS avec RDV"],["Client I","IQSFTH12345678","PROD_FTTH_PRO_PLP_SUP_EST"]].map(([client,ref,type])=>M.parseCapture(`Détails\n${type}\nRefint: ${ref}\nND: 0300000000\nAdresse\n70, Rue de la RÃpublique\n67800 Ville Exemple\nClient\nClient ${client} >`).data);
+ for(const d of details){const matches=planning.filter(r=>M.detailMatches(r,d));assert.equal(matches.length,1);const merged=M.mergeDetails(matches[0],d);assert.equal(merged.address,"70, Rue de la République");assert.equal(merged.start,matches[0].start);}
+ const articles=[["SAVA1"],["SAVA1"],["LSIM1","LSIMP"],["CPLP1"],["CPLP1","LSIMP"]].map(codes=>M.parseCapture("Mes articles\nTotal 0,00 €\nArticles de l'intervention\n"+codes.map(c=>c+" contrat RCC\n"+c+"\n1").join("\nD3 - FTTH PTO 1FO\n_0623301\n1\n")));
+ assert.ok(articles.every(a=>a.kind==="articles"&&!a.rows));
+ assert.deepEqual(articles.map(a=>M.articleValues(a.items,M.bpuCents).cents),[3612,3612,6699,3940,5167]);
+});
