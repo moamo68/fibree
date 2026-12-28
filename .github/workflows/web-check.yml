@@ -1,7 +1,7 @@
 name: Fayan Terrain - Tests web mobile
 on:
   push:
-    branches: [main, fayan-supabase]
+    branches: [main, fayan-supabase, dot-fayan-import-fix-20261228]
     paths:
       - 'index.html'
       - 'fayan/**'
